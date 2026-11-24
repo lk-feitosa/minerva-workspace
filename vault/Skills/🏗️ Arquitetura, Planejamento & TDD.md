@@ -47,3 +47,4 @@ updated_at: "2026-11-13T01:19:45Z"
 | [[Skills/software-factory\|software-factory]] | `mattpocock/skills` | Linguagem compartilhada para projetar uma fábrica de software: as tarefas que ela executa e os serviços aos quais se conecta. |
 | [[Skills/spec-driven-development\|spec-driven-development]] | `addyosmani/agent-skills` | Cria especificações antes da codificação. Use ao iniciar um novo projeto, recurso ou mudança significativa e ainda não existe n... |
 | [[Skills/to-spec\|to-spec]] | `mattpocock/skills` | Transforme a conversa atual em uma especificação e publique-a no rastreador de problemas do projeto: sem entrevista, apenas uma... |
+| [[Skills/untangle-codebase\|untangle-codebase]] | `mattpocock/skills` | Desembaraça e refatora uma codebase inteira em uma passagem, removendo acoplamentos ocultos, links desnecessários, código morto e casos especiais. |

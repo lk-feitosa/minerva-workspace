@@ -30,7 +30,7 @@
 | **Ponytail** | [DietrichGebert](https://github.com/DietrichGebert) | [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) | Minimal-diff discipline, debt tracking & concise review skills |
 | **Vercel Skills & Find-Skills** | [Vercel Labs](https://github.com/vercel-labs) | [`vercel-labs/skills`](https://github.com/vercel-labs/skills) | Open agent skills CLI & dynamic skill discovery |
 | **Agent Skills** | [Addy Osmani](https://github.com/addyosmani) | [`addyosmani/agent-skills`](https://github.com/addyosmani/agent-skills) | Software engineering patterns, architecture, and review workflows |
-| **TypeScript & Dev Skills** | [Matt Pocock](https://github.com/mattpocock) | [`mattpocock/skills`](https://github.com/mattpocock/skills) | TypeScript mastery, shoehorn testing, and domain modeling |
+| **TypeScript & Dev Skills** | [Matt Pocock](https://github.com/mattpocock) | [`mattpocock/skills`](https://github.com/mattpocock/skills) | TypeScript mastery, `untangle-codebase`, `grill-me`, shoehorn testing, and domain modeling |
 | **Enhanced Claude Context (ECC)** | [Affaan M](https://github.com/affaan-m) | [`affaan-m/ECC`](https://github.com/affaan-m/ECC) | Comprehensive agent abilities, eval harnesses, and system controls |
 | **Awesome Codex Skills** | [Composio Community](https://github.com/composio-community) | [`awesome-codex-skills`](https://github.com/composio-community/awesome-codex-skills) | Tool-calling connectors, DevOps automation, and third-party APIs |
 | **Alethe Orchestrate** | [Kc1t](https://github.com/Kc1t) | [`alethe-orchestrate-skill`](https://github.com/Kc1t/alethe-orchestrate-skill) | Multi-role autonomous agent team coordination and handoffs |
@@ -41,6 +41,8 @@
 | **Awesome Design MD** | [VoltAgent](https://github.com/VoltAgent) / [wearescientist](https://github.com/wearescientist) | [`VoltAgent/awesome-design-md`](https://github.com/VoltAgent/awesome-design-md) | Curated brand `DESIGN.md` collection paired with `skills.sh` packaging |
 | **Unslop** | [heydamir](https://github.com/heydamir) | [`heydamir/unslop`](https://github.com/heydamir/unslop) | Anti-slop UI polish skill removing AI-looking visual clichés across React, Tailwind, HTML & CSS |
 | **Emil Kowalski Skills** | [Emil Kowalski](https://github.com/emilkowalski) | [`emilkowalski/skills`](https://github.com/emilkowalski/skills) | 20 design-engineering, web/mobile motion, gesture, UI stress-testing, Sonner & Swift skills |
+| **Cloudflare Security Audit** | [Cloudflare](https://github.com/cloudflare) | [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill) | Source-first defensive security audit & trust-boundary vulnerability verification (`security-audit`) |
+| **LGPD Privacy & Compliance Skills** | [goul4rt](https://github.com/goul4rt) | [`goul4rt/lgpd-skills`](https://github.com/goul4rt/lgpd-skills) | 19 LGPD (Lei 13.709/2018), ANPD & ECA Digital privacy engineering skills (`lgpd-audit` + 18 sub-skills) |
 
 ---
 

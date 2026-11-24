@@ -61,9 +61,9 @@ STACK_SKILL_RULES = {
         ]
     },
     "backend": {
-        "keywords": ["express", "fastify", "nest", "prisma", "fastapi", "django", "flask", "sqlalchemy", "postgres", "sql", "api", "rest"],
+        "keywords": ["express", "fastify", "nest", "prisma", "fastapi", "django", "flask", "sqlalchemy", "postgres", "sql", "api", "rest", "lgpd", "privacy", "auth"],
         "files": ["package.json", "requirements.txt", "pyproject.toml", "Cargo.toml", "go.mod"],
-        "recommended_skills": ["backend-patterns", "api-design", "security-review"]
+        "recommended_skills": ["backend-patterns", "api-design", "security-review", "security-audit", "lgpd-audit", "untangle-codebase"]
     },
     "testing": {
         "keywords": ["playwright", "cypress", "jest", "vitest", "pytest", "supertest"],

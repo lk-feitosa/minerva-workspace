@@ -26,8 +26,8 @@ Estrutura enxuta dentro de **`~/.minerva/vault/`**:
 
 * **Raiz Canônica no PC:** `~/.minerva` (`%USERPROFILE%\.minerva` no Windows), unificando `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` e `~/.agents/skills`.
 * **Skills Autorais (`lk-feitosa/minerva-workspace` — 4 comandos):** `minerva-setup` (`/minerva-setup` para configurar o PC), `minerva` (`/minerva` para configurar o projeto após selecionar a Persona Minerva), `painel-agents` (`/painel-agents`) e `kanban-agents` (`/kanban-agents`).
-* **Catálogo Único Curado:** **4 autorais** + **19 pacotes curados via `skills.sh`** *(pacote de 186 skills redundantes da Google removido; instalação única completa sem divisão `core`/`full`)*.
-* **Ativação por Projeto (`/minerva`):** cria `.gitignore`, `.agents/` (`AGENTS.md`, `MINERVA.md`, `roles/`), `docs/`, `.mcp.json` (`context-mode` + `ai-memory`), hook local opcional do `rtk`, `.kanban/board.json` e sobe Painel (`:3333`) + Kanban (`:3334`) com Portais no Maestri.
+* **Catálogo Único Curado:** **4 autorais** + **21 pacotes curados via `skills.sh`** *(pacote de 186 skills redundantes da Google removido; instalação única completa sem divisão `core`/`full`)*.
+* **Ativação por Projeto (`/minerva`):** cria `.gitignore`, `.agents/` (`AGENTS.md`, `MINERVA.md`, `roles/`), `docs/`, `.mcp.json` (`context-mode` + `ai-memory`), hook local opcional do `rtk`, `.kanban/board.json` e sobe Painel (`:3333`) + Kanban (`:3334`) reutilizando Portais existentes no Maestri sem duplicar janelas.
 * **Atualizar Skills Públicas:** `npx skills update -g` (descobrir novas: `npx skills find <termo>`)
 
 ---
@@ -35,9 +35,9 @@ Estrutura enxuta dentro de **`~/.minerva/vault/`**:
 ## 🗂️ Hubs de Categoria (Navegação no Grafo)
 
 * **[[Skills/🎨 Design, UI & Frontend Systems|🎨 Design, UI & Frontend Systems]]** — *Design Systems, acabamento anti-slop, React/Next.js, `transitions-dev`, `shadcn`/`@react-bits` e acessibilidade.*
-* **[[Skills/🏗️ Arquitetura, Planejamento & TDD|🏗️ Arquitetura, Planejamento & TDD]]** — *Specs, modelagem de domínio, `grill-me`, planejamento, TDD e ADRs.*
+* **[[Skills/🏗️ Arquitetura, Planejamento & TDD|🏗️ Arquitetura, Planejamento & TDD]]** — *Specs, modelagem de domínio, `grill-me`, `untangle-codebase`, planejamento, TDD e ADRs.*
 * **[[Skills/🤖 Orquestração, Agentes & Maestri|🤖 Orquestração, Agentes & Maestri]]** — *`minerva`, `painel-agents`, `kanban-agents`, Maestri Canvas, `alethe`, `llm-council`, `find-skills` e MCPs.*
-* **[[Skills/🛡️ Segurança, Code Review & Qualidade|🛡️ Segurança, Code Review & Qualidade]]** — *Auditorias, code review, debugging, verification-loop, Ponytail e Playwright.*
+* **[[Skills/🛡️ Segurança, Code Review & Qualidade|🛡️ Segurança, Code Review & Qualidade]]** — *Auditorias (`security-audit`, `lgpd-audit` + 18 sub-skills LGPD), `untangle-codebase`, code review, debugging, verification-loop, Ponytail e Playwright.*
 * **[[Skills/⚙️ Backend, APIs, Dados & Scraping|⚙️ Backend, APIs, Dados & Scraping]]** — *Backend patterns, APIs, `agent-desktop`, Scrapling, ML e REA.*
 * **[[Skills/🚀 DevOps, CI-CD & Ferramentas CLI|🚀 DevOps, CI-CD & Ferramentas CLI]]** — *Git/PRs, CI/CD, Vercel, Bun, Datadog, Sentry, Linear e Notion.*
 * **[[Skills/📝 Pesquisa, Conteúdo & Documentação|📝 Pesquisa, Conteúdo & Documentação]]** — *Deep research, escrita técnica, apresentações e documentos.*
@@ -76,3 +76,5 @@ Estrutura enxuta dentro de **`~/.minerva/vault/`**:
 | `morluto/rea` | 1 | `npx skills add morluto/rea -s reverse-engineer-anything -g -y` |
 | `heydamir/unslop` | 1 | `npx skills add heydamir/unslop -s unslop -g -y` |
 | `emilkowalski/skills` | 20 | `npx skills add emilkowalski/skills -g -y` |
+| `cloudflare/security-audit-skill` | 1 | `npx skills add cloudflare/security-audit-skill -g -y` |
+| `goul4rt/lgpd-skills` | 19 | `npx skills add goul4rt/lgpd-skills -g -y` |

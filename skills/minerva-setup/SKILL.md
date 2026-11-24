@@ -38,7 +38,7 @@ Use este comando **uma única vez por máquina** (ou quando quiser atualizar/rep
    * **`[2/6]` Links Globais (Junctions / Symlinks):** aponta todos os CLIs para `~/.minerva/skills/`.
    * **`[3/6]` Migração e Sincronização de MCPs Globais sem duplicar:** mescla os servidores base (`ai-memory`, `rea`, `agent-desktop`) de `~/.minerva/mcp_config.json` com os arquivos globais existentes dos CLIs (`~/.gemini/mcp_config.json`, `~/.claude.json`), preservando qualquer MCP que o usuário já possua.
    * **`[4/6]` Verificação de Ferramentas no `PATH`:** checa `node`, `python`, `git`, `rtk` e `graphify`.
-   * **`[5/6]` Instalação do Catálogo Completo (`skills-manifest.json`):** instala os 17 pacotes curados do `skills.sh` em `~/.minerva/skills/`.
+   * **`[5/6]` Instalação do Catálogo Completo (`skills-manifest.json`):** instala os 21 pacotes curados do `skills.sh` em `~/.minerva/skills/`.
    * **`[6/6]` Repositórios Companheiros:** verifica ou clona `painel-agents` (`:3333`) e `kanban-agents` (`:3334`) em `~/.minerva/tools/`.
 
 ---

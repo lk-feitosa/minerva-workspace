@@ -15,6 +15,7 @@ Executa em < 2s:
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -224,6 +225,223 @@ def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None) -> b
         return False
 
 
+def _discover_existing_maestri_portals(
+    maestri_bin: str,
+    maestri_env: dict,
+    project_dir: Path,
+) -> tuple[dict[str, dict], str | None]:
+    """
+    Descobre portais já existentes no workspace do Maestri (via `maestri list` e `workspace.json`),
+    evitando recriar janelas duplicadas do Painel (:3333) e Kanban (:3334) após reiniciar o PC ou Maestri.
+    Retorna (portals_by_name_lower, target_terminal_id).
+    """
+    portals: dict[str, dict] = {}
+    target_tid = maestri_env.get("MAESTRI_TERMINAL_ID")
+    maestri_dir = Path(maestri_env.get("MAESTRI_DATA_DIR") or (Path.home() / ".maestri"))
+    ws_id = maestri_env.get("MAESTRI_WORKSPACE_ID")
+
+    if not ws_id:
+        app_state = maestri_dir / "app-state.json"
+        if app_state.exists():
+            try:
+                app_doc = json.loads(app_state.read_text(encoding="utf-8", errors="ignore"))
+                ws_id = (app_doc.get("payload") or {}).get("activeWorkspaceId")
+            except Exception:
+                pass
+
+    ws_files: list[Path] = []
+    if ws_id and (maestri_dir / "workspaces" / ws_id / "workspace.json").exists():
+        ws_files.append(maestri_dir / "workspaces" / ws_id / "workspace.json")
+    if (maestri_dir / "workspaces").is_dir():
+        try:
+            for wf in sorted(
+                (maestri_dir / "workspaces").glob("*/workspace.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            ):
+                if wf not in ws_files:
+                    ws_files.append(wf)
+        except Exception:
+            pass
+
+    proj_resolved = str(project_dir.resolve()).lower()
+    for wf in ws_files:
+        try:
+            payload = (json.loads(wf.read_text(encoding="utf-8", errors="ignore")).get("payload") or {})
+        except Exception:
+            continue
+        wd = str(payload.get("workingDirectory") or "").strip()
+        if wd and str(Path(wd).resolve()).lower() != proj_resolved and len(ws_files) > 1:
+            continue
+
+        portal_nodes: dict[str, dict] = {}
+        minerva_tid = None
+        manager_tid = None
+        for node in payload.get("nodes") or []:
+            nid = str(node.get("id") or "").strip()
+            content = node.get("content") or {}
+            p_obj = (content.get("portal") or {}).get("_0")
+            if p_obj and not p_obj.get("isUnloaded"):
+                p_name = str(p_obj.get("name") or "").strip()
+                p_url = str(p_obj.get("currentURL") or ((p_obj.get("source") or {}).get("url") or {}).get("_0") or "").strip()
+                if p_name:
+                    portal_nodes[nid] = {"name": p_name, "url": p_url, "node_id": nid, "connected_terminals": set()}
+            t_obj = (content.get("terminal") or {}).get("_0")
+            if t_obj and not t_obj.get("isUnloaded"):
+                tid = str(t_obj.get("id") or nid).strip()
+                t_name = str(t_obj.get("name") or "").strip().lower()
+                if "minerva" in t_name:
+                    minerva_tid = tid
+                elif t_obj.get("isManager") and not manager_tid:
+                    manager_tid = tid
+
+        for pconn in payload.get("portalConnections") or []:
+            p_nid = str(pconn.get("portalNodeId") or "").strip()
+            t_id = str(pconn.get("terminalId") or "").strip()
+            if p_nid in portal_nodes and t_id:
+                portal_nodes[p_nid]["connected_terminals"].add(t_id)
+
+        if not target_tid:
+            target_tid = minerva_tid or manager_tid
+
+        for info in portal_nodes.values():
+            key = info["name"].lower()
+            portals[key] = {
+                "name": info["name"],
+                "url": info["url"],
+                "connected": bool(info["connected_terminals"]),
+                "connected_to_target": (target_tid in info["connected_terminals"]) if target_tid else bool(info["connected_terminals"]),
+            }
+        break
+
+    # Resolve qual terminal deve executar os comandos de portal (prioriza o terminal que já está conectado aos portais, ex.: Minerva)
+    portal_owner_tid = None
+    for info in portals.values():
+        if info.get("connected_to_target") and target_tid:
+            portal_owner_tid = target_tid
+            break
+    if not portal_owner_tid:
+        # Se o terminal atual não está conectado ao portal mas o terminal Minerva está, usa o ID da Minerva
+        for wf in ws_files[:1]:
+            try:
+                payload = (json.loads(wf.read_text(encoding="utf-8", errors="ignore")).get("payload") or {})
+                for pconn in payload.get("portalConnections") or []:
+                    t_id = str(pconn.get("terminalId") or "").strip()
+                    if t_id:
+                        portal_owner_tid = t_id
+                        break
+            except Exception:
+                pass
+    effective_tid = portal_owner_tid or target_tid
+
+    # Complementa com `maestri list` ao vivo (caso um portal tenha acabado de ser criado em memória antes do flush em disco)
+    try:
+        list_env = maestri_env.copy()
+        if effective_tid:
+            list_env["MAESTRI_TERMINAL_ID"] = effective_tid
+        res = subprocess.run(
+            [maestri_bin, "list"],
+            cwd=str(project_dir),
+            env=list_env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=4,
+        )
+        if res.returncode == 0 and res.stdout:
+            in_portals = False
+            for line in res.stdout.splitlines():
+                s = line.strip()
+                sl = s.lower()
+                if not s.startswith("-"):
+                    if "portal" in sl:
+                        in_portals = True
+                    elif s.endswith(":"):
+                        in_portals = False
+                    continue
+                if not in_portals:
+                    continue
+                m = re.search(r'name:\s*"([^"]+)"(?:\s*-\s*url:\s*(\S+))?', s)
+                if m:
+                    p_name = m.group(1).strip()
+                    p_url = (m.group(2) or "").strip()
+                    portals[p_name.lower()] = {
+                        "name": p_name,
+                        "url": p_url,
+                        "connected": True,
+                        "connected_to_target": True,
+                    }
+    except Exception:
+        pass
+
+    return portals, effective_tid
+
+
+def _ensure_single_maestri_portal(
+    maestri_bin: str,
+    maestri_env: dict,
+    project_dir: Path,
+    existing_portals: dict[str, dict],
+    target_tid: str | None,
+    title: str,
+    url: str,
+    port: int,
+) -> str:
+    """
+    Garante um único portal no Maestri sem duplicar janelas:
+    - Se já existir por nome (ex.: 'Painel de Agentes' ou 'Kanban') ou pela porta (:3333 / :3334),
+      apenas atualiza a URL/recarrega (`portal edit` + `portal reload`), sem criar uma nova janela.
+    - Só executa `portal create` quando não existir nenhum portal correspondente no Canvas.
+    """
+    cmd_env = maestri_env.copy()
+    if target_tid:
+        cmd_env["MAESTRI_TERMINAL_ID"] = target_tid
+
+    matched = existing_portals.get(title.lower())
+    if not matched:
+        port_token = f":{port}"
+        for info in existing_portals.values():
+            u = (info.get("url") or "").lower()
+            n = (info.get("name") or "").lower()
+            if port_token in u or (port == 3333 and "painel" in n) or (port == 3334 and "kanban" in n):
+                matched = info
+                break
+
+    if matched:
+        portal_name = matched["name"]
+        cur_url = (matched.get("url") or "").rstrip("/")
+        want_url = url.rstrip("/")
+        if cur_url and cur_url != want_url:
+            subprocess.run(
+                [maestri_bin, "portal", "edit", portal_name, "--url", url],
+                cwd=str(project_dir),
+                env=cmd_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=4,
+            )
+        subprocess.run(
+            [maestri_bin, "portal", "reload", portal_name],
+            cwd=str(project_dir),
+            env=cmd_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+        )
+        return f"{portal_name} (reutilizado/recarregado)"
+
+    subprocess.run(
+        [maestri_bin, "portal", "create", url, title],
+        cwd=str(project_dir),
+        env=cmd_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=4,
+    )
+    return f"{title} (criado)"
+
+
 def ensure_services_and_portals(minerva_home: Path, project_dir: Path) -> dict:
     status = {"painel_3333": "offline", "kanban_3334": "offline", "maestri_portals": "skipped"}
     py = sys.executable or "python"
@@ -342,23 +560,29 @@ def ensure_services_and_portals(minerva_home: Path, project_dir: Path) -> dict:
                         stderr=subprocess.DEVNULL,
                         timeout=4,
                     )
-            subprocess.run(
-                [maestri_bin, "portal", "create", "http://localhost:3333", "Painel de Agentes"],
-                cwd=str(project_dir),
-                env=maestri_env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=4,
+
+            existing_portals, target_tid = _discover_existing_maestri_portals(maestri_bin, maestri_env, project_dir)
+            p1_res = _ensure_single_maestri_portal(
+                maestri_bin,
+                maestri_env,
+                project_dir,
+                existing_portals,
+                target_tid,
+                "Painel de Agentes",
+                "http://localhost:3333",
+                3333,
             )
-            subprocess.run(
-                [maestri_bin, "portal", "create", "http://localhost:3334", "Kanban"],
-                cwd=str(project_dir),
-                env=maestri_env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=4,
+            p2_res = _ensure_single_maestri_portal(
+                maestri_bin,
+                maestri_env,
+                project_dir,
+                existing_portals,
+                target_tid,
+                "Kanban",
+                "http://localhost:3334",
+                3334,
             )
-            status["maestri_portals"] = "portais 3333 e 3334 acionados"
+            status["maestri_portals"] = f"{p1_res} | {p2_res}"
         except Exception:
             status["maestri_portals"] = "maestri detectado (portais manuais)"
 

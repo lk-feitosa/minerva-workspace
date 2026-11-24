@@ -9,8 +9,8 @@ updated_at: "2026-11-13T01:19:45Z"
 # 🛡️ Hub de Categoria: Segurança, Code Review & Qualidade
 
 > [!INFO] **Navegação no Grafo do Obsidian**
-> Skills de auditoria de segurança, revisão de código, debugging de causa raiz, verificação pré-entrega, Ponytail (minimalismo) e testes E2E/Playwright.  
-> **Total nesta categoria:** `29` skills.
+> Skills de auditoria de segurança (`security-audit`), conformidade e engenharia de privacidade LGPD (`lgpd-audit` + 18 sub-skills), desembaraçamento de código (`untangle-codebase`), revisão de código, debugging de causa raiz, verificação pré-entrega, Ponytail (minimalismo) e testes E2E/Playwright.  
+> **Total nesta categoria:** `49` skills (`31` pacotes/entradas principais + `18` sub-skills LGPD).
 
 ---
 
@@ -20,7 +20,9 @@ updated_at: "2026-11-13T01:19:45Z"
 | :--- | :--- | :--- |
 | [[Skills/browser-testing-with-devtools\|browser-testing-with-devtools]] | `addyosmani/agent-skills` | Testes em navegadores reais via Chrome DevTools MCP. Use ao criar ou depurar qualquer coisa que seja executada em um navegador.... |
 | [[Skills/change-impact\|change-impact]] | `affaan-m/ECC` | Realiza análise de impacto baseada em evidências antes de alterar código, dados, interfaces ou documentos de governança, e comp... |
-| [[Skills/cloudflare-security-audit\|cloudflare-security-audit]] | `Local (Minerva Workspace)` | Orientação de segurança e revisão de vulnerabilidades para codebases, APIs, serviços, CLIs, bibliotecas e daemons. Identifica f... |
+| [[Skills/cloudflare-security-audit\|security-audit (cloudflare)]] | `cloudflare/security-audit-skill` | Auditoria defensiva de segurança baseada em código e revisão de vulnerabilidades que violam fronteiras reais de confiança em APIs, serviços e CLIs. |
+| [[Skills/lgpd-audit\|lgpd-audit (+18 sub-skills LGPD)]] | `goul4rt/lgpd-skills` | Maestro orquestrador e suíte completa de 19 skills para engenharia de privacidade LGPD (Lei 13.709/2018), ANPD e ECA Digital com artefatos em `.lgpd/`. |
+| [[Skills/untangle-codebase\|untangle-codebase]] | `mattpocock/skills` | Refatora e desembaraça uma codebase inteira em uma passagem, eliminando acoplamentos ocultos, dependências desnecessárias e casos especiais. |
 | [[Skills/code-review\|code-review]] | `mattpocock/skills` | Revise as alterações desde um ponto fixo (commit, branch, tag ou merge-base) ao longo de dois eixos: Padrões (o código segue os... |
 | [[Skills/code-review-and-quality\|code-review-and-quality]] | `addyosmani/agent-skills` | Conduz revisão de código multieixo. Use antes de mesclar qualquer alteração. Use ao revisar o código escrito por você, por outr... |
 | [[Skills/debugging-and-error-recovery\|debugging-and-error-recovery]] | `addyosmani/agent-skills` | Orienta a depuração sistemática da causa raiz. Use quando os testes falham, as compilações quebram, algo que funcionou ontem qu... |

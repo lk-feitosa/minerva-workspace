@@ -47,7 +47,7 @@ Installing via `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y`)
 ```text
 ~/.minerva/ (or %USERPROFILE%\.minerva -> single canonical root)
 │
-├── skills/                            <-- All centralized skills (4 authorial + 19 packages via skills.sh)
+├── skills/                            <-- All centralized skills (4 authorial + 21 packages via skills.sh)
 │   ├── minerva-setup/                 <-- /minerva-setup (Global PC setup)
 │   ├── minerva/                       <-- /minerva (Per-project workspace bootstrap & orchestration)
 │   ├── painel-agents/                 <-- /painel-agents (Dashboard :3333)
@@ -100,7 +100,7 @@ chmod +x setup.sh && ./setup.sh
 **What `/minerva-setup` (`setup.ps1` / `setup.sh`) automates:**
 1. **Deduplicated Skill Migration:** scans `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills`, and `~/.agents/skills`, moving them into `~/.minerva/skills` with zero duplicates.
 2. **Deduplicated Global MCP Sync:** merges global MCPs (`ai-memory`, `rea`, `agent-desktop`) into `~/.gemini/mcp_config.json` and `~/.claude.json` while preserving your existing custom MCPs (keeping `context-mode` scoped to each project's `.mcp.json`).
-3. **Full Catalog Install:** installs all 19 curated skill packages from `skills-manifest.json` via `npx skills add` and checks/clones `painel-agents` & `kanban-agents` in `~/.minerva/tools/`.
+3. **Full Catalog Install:** installs all 21 curated skill packages from `skills-manifest.json` via `npx skills add` and checks/clones `painel-agents` & `kanban-agents` in `~/.minerva/tools/`.
 
 ---
 
@@ -114,7 +114,7 @@ Whenever you open a new or existing project:
 ### What `/minerva` executes inside the project workspace:
 1. **1-Command Bootstrap (`minerva_bootstrap.py`):** shields `.gitignore`, scaffolds `.agents/` (`AGENTS.md`, `MINERVA.md`, `roles/`), `docs/` (`spec.md`, `architecture.md`, `adr/`), `.kanban/board.json`, and classifies project skills in `.agents/skills.json` (**DAILY vs. LIBRARY** via `agent_sort.py`).
 2. **Active Token Economy:** configures workspace `.mcp.json` (`context-mode` + `ai-memory`), enables the optional local `rtk` hook in `.claude/settings.local.json`, and enforces **`ponytail`** minimal-diff discipline.
-3. **Dashboard (`:3333`), Kanban (`:3334`) & Maestri Portals:** ensures both servers are running silently and opens both Maestri Portals automatically.
+3. **Dashboard (`:3333`), Kanban (`:3334`) & Maestri Portals (Zero Duplicate Windows):** ensures both servers are running silently and checks existing Maestri Portals (`maestri list` + `workspace.json`), reusing/reloading already connected portals instead of creating new windows on every reboot.
 4. **All Models & Quotas Directly from Local CLIs + Tier N-1 Policy (`minerva_quotas.py` — Anti-Monoculture):** queries installed CLIs directly (`agy`, `codex`, `claude`) to list **every available model** and defaults to the **Tier N-1 / daily workhorse model** of each account (e.g., `Hydrogen` below `Neon`/`Argon` on Gemini; `Sonnet` below `Fable`/`Opus` on Claude; `medium` effort on Codex), reserving the flagship top model only when explicitly requested (`--top-tier`), **without spawning an all-same-AI monoculture team**.
 5. **Mandatory Backlog Approval Gate + Previous Sprint Archiving (`--archive-sprint`):** upon receiving a request, archives the previous sprint into `.kanban/archive/`, creates **the complete task Backlog in `.kanban/board.json`**, and **waits for your explicit Backlog approval ("OK")** before Team CODES starts executing tasks.
 6. **Per-Role Skill & MCP Plan with Gate Approval (`agent_sort.py --team-plan` + Opt-In `find-skills`):** before the team starts, Minerva outputs each role's Tier N-1 model alongside its exact active skills and MCPs (Local-First) so you can approve, add, swap, or remove them at the Gate — triggering **`find-skills`** (`npx skills find`) only on local gaps or explicit request, never installing without approval.

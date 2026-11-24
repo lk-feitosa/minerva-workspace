@@ -22,7 +22,7 @@ python ~/.minerva/toolkits/minerva_bootstrap.py .
 ```
 *(No PowerShell, se `~` não expandir: `python "$HOME/.minerva/toolkits/minerva_bootstrap.py" .`)*
 
-Valide o que o script cria/sincroniza: `.gitignore` blindado, `.agents/` (`MINERVA.md`, `AGENTS.md`, `roles/`, `skills.json` via `agent_sort.py`), `.mcp.json` (`context-mode` + `ai-memory`) + hook `rtk` (se no `PATH`), `docs/` (`spec.md`, `architecture.md`, `adr/`), `.kanban/board.json`, **Auto-Heal** de `:3333` (Painel) e `:3334` (Kanban) + abertura dos portais no Maestri (`maestri portal create`). Inicialize o contexto do repo no MCP `ai-memory`.
+Valide o que o script cria/sincroniza: `.gitignore` blindado, `.agents/` (`MINERVA.md`, `AGENTS.md`, `roles/`, `skills.json` via `agent_sort.py`), `.mcp.json` (`context-mode` + `ai-memory`) + hook `rtk` (se no `PATH`), `docs/` (`spec.md`, `architecture.md`, `adr/`), `.kanban/board.json`, **Auto-Heal** de `:3333` (Painel) e `:3334` (Kanban) + reutilização/reload dos portais existentes no Maestri (`maestri list` → `maestri portal reload` se já conectado, ou `maestri portal create` apenas se não existir janela no Canvas). Inicialize o contexto do repo no MCP `ai-memory`.
 
 ### Resposta Obrigatória ao Fechar o Bootstrap
 Responda exibindo:

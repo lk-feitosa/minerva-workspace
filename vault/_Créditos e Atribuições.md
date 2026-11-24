@@ -40,12 +40,14 @@ updated_at: "2026-11-13T00:30:00Z"
 * **Skills CLI & Ecossistema** — [Vercel Labs](https://github.com/vercel-labs/skills) (`skills.sh`)
 * **Ponytail** — [DietrichGebert](https://github.com/DietrichGebert/ponytail)
 * **Agent Skills** — [Addy Osmani](https://github.com/addyosmani/agent-skills)
-* **TypeScript & Dev Skills** — [Matt Pocock](https://github.com/mattpocock/skills)
+* **TypeScript & Dev Skills (`untangle-codebase`, `grill-me`, `tdd`)** — [Matt Pocock](https://github.com/mattpocock/skills)
 * **Enhanced Claude Context (ECC)** — [Affaan M](https://github.com/affaan-m/ECC)
 * **Awesome Codex Skills** — [Composio Community](https://github.com/composio-community/awesome-codex-skills)
 * **Alethe Orchestrate** — [Kc1t](https://github.com/Kc1t/alethe-orchestrate-skill)
 * **LLM Council** — [Remy / AI with Remy](https://github.com/aiwithremy/claude-skills-llm-council)
 * **Taste Skill, Unslop, Emil Kowalski Skills & Awesome Design MD** — [Leonxlnx](https://github.com/Leonxlnx/taste-skill), [heydamir](https://github.com/heydamir/unslop), [Emil Kowalski](https://github.com/emilkowalski/skills) & [WeAreScientist](https://github.com/wearescientist/awesome-design-md)
+* **Cloudflare Security Audit (`security-audit`)** — [Cloudflare](https://github.com/cloudflare/security-audit-skill)
+* **LGPD Privacy & Compliance Skills (`lgpd-audit` + 18 sub-skills)** — [goul4rt](https://github.com/goul4rt/lgpd-skills)
 * **Playwright CLI** — [Microsoft](https://github.com/microsoft/playwright-cli)
 
 ---

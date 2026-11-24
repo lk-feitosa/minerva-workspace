@@ -148,6 +148,14 @@
     {
       "repo": "emilkowalski/skills",
       "skills": ["*"]
+    },
+    {
+      "repo": "cloudflare/security-audit-skill",
+      "skills": ["*"]
+    },
+    {
+      "repo": "goul4rt/lgpd-skills",
+      "skills": ["*"]
     }
   ]
 }
