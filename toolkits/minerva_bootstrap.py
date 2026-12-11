@@ -30,6 +30,63 @@ def is_port_open(port: int, host: str = "127.0.0.1") -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def _same_path(a: str | Path | None, b: str | Path | None) -> bool:
+    if not a or not b:
+        return False
+    try:
+        pa = str(Path(a).resolve())
+        pb = str(Path(b).resolve())
+        return pa.lower() == pb.lower() if os.name == "nt" else pa == pb
+    except Exception:
+        return str(a).strip().lower() == str(b).strip().lower()
+
+
+def _read_saved_project_ports(project_dir: Path) -> tuple[int | None, int | None]:
+    ports_file = project_dir / ".maestri" / "ports.json"
+    if not ports_file.is_file():
+        return None, None
+    try:
+        doc = json.loads(ports_file.read_text(encoding="utf-8-sig", errors="ignore"))
+        p_painel = int(doc.get("painel_porta") or 0) or None
+        p_kanban = int(doc.get("kanban_porta") or (doc.get("kanban") or {}).get("porta") or 0) or None
+        return p_painel, p_kanban
+    except Exception:
+        return None, None
+
+
+def find_project_service_port(
+    project_dir: Path,
+    service_name: str,
+    default_port: int,
+    saved_port: int | None = None,
+) -> int | None:
+    """Encontra a porta HTTP em que `service_name` esta respondendo especificamente para `project_dir`."""
+    import urllib.request
+
+    candidates: list[int] = []
+    for p in [saved_port, default_port, *range(3333, 3375)]:
+        if isinstance(p, int) and p > 0 and p not in candidates:
+            candidates.append(p)
+
+    for port in candidates:
+        if not is_port_open(port):
+            continue
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/health", method="GET")
+            with urllib.request.urlopen(req, timeout=0.5) as resp:
+                if resp.status != 200:
+                    continue
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if not isinstance(data, dict) or data.get("servico") != service_name:
+                    continue
+                svc_path = data.get("caminho") if service_name == "painel-agents" else data.get("projeto")
+                if _same_path(svc_path, project_dir):
+                    return port
+        except Exception:
+            continue
+    return None
+
+
 def merge_gitignore(project_dir: Path, template_gitignore: Path) -> str:
     target = project_dir / ".gitignore"
     if not template_gitignore.exists():
@@ -149,14 +206,14 @@ def resolve_companion_dir(minerva_home: Path, name: str, env_var: str) -> Path |
     return None
 
 
-def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None) -> bool:
+def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None, wait_fn=None) -> bool:
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     try:
         if os.name == "nt":
             CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            # 1) Metodo primario no Windows: Win32_Process.Create (WMI) com ShowWindow=0
+            # 1) Metodo primario no Windows: Win32_Process.Create (WMI) com ShowWindow=[uint16]0
             # Cria o processo sob WmiPrvSE.exe (servico do Windows), 100% FORA do Job Object
             # da tool call do agente (que possui JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
             win_cmd = list(cmd)
@@ -198,9 +255,11 @@ def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None) -> b
                 )
                 spawned = True
 
-            if wait_port:
-                for _ in range(20):
-                    if is_port_open(wait_port):
+            if wait_fn or wait_port:
+                for _ in range(24):
+                    if wait_fn and wait_fn():
+                        return True
+                    if wait_port and is_port_open(wait_port):
                         return True
                     time.sleep(0.25)
             return spawned
@@ -215,9 +274,11 @@ def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None) -> b
                 start_new_session=True,
                 close_fds=True,
             )
-            if wait_port:
-                for _ in range(10):
-                    if is_port_open(wait_port):
+            if wait_fn or wait_port:
+                for _ in range(16):
+                    if wait_fn and wait_fn():
+                        return True
+                    if wait_port and is_port_open(wait_port):
                         return True
                     time.sleep(0.25)
             return True
@@ -489,10 +550,12 @@ def _ensure_single_maestri_portal(
     matched = existing_portals.get(title.lower())
     if not matched:
         port_token = f":{port}"
+        is_painel_title = "painel" in title.lower()
+        is_kanban_title = "kanban" in title.lower()
         for info in existing_portals.values():
             u = (info.get("url") or "").lower()
             n = (info.get("name") or "").lower()
-            if port_token in u or (port == 3333 and "painel" in n) or (port == 3334 and "kanban" in n):
+            if port_token in u or (is_painel_title and "painel" in n) or (is_kanban_title and "kanban" in n):
                 matched = info
                 break
 
@@ -533,41 +596,74 @@ def _ensure_single_maestri_portal(
 def ensure_services_and_portals(minerva_home: Path, project_dir: Path, runtime_info: dict | None = None) -> dict:
     runtime_info = runtime_info or detect_runtime_host(project_dir)
     is_maestri = runtime_info["host"] == "maestri"
+    saved_painel_port, saved_kanban_port = _read_saved_project_ports(project_dir)
+    painel_pref = saved_painel_port or 3333
+    kanban_pref = saved_kanban_port or 3334
+
     status = {
         "painel_3333": "offline",
         "kanban_3334": "offline",
+        "painel_port": painel_pref,
+        "kanban_port": kanban_pref,
+        "painel_url": f"http://localhost:{painel_pref}",
+        "kanban_url": f"http://localhost:{kanban_pref}",
         "maestri_portals": "nao aplicavel (rodando fora do Maestri)" if not is_maestri else "skipped",
     }
     py = sys.executable or "python"
 
-    # 1. Painel (:3333)
-    if is_port_open(3333):
-        status["painel_3333"] = "online (127.0.0.1:3333)"
+    # 1. Painel dedicado a ESTE projeto (salta automaticamente se 3333 estiver com outro workspace)
+    active_painel_port = find_project_service_port(project_dir, "painel-agents", 3333, saved_painel_port)
+    if active_painel_port:
+        status["painel_port"] = active_painel_port
+        status["painel_url"] = f"http://localhost:{active_painel_port}"
+        status["painel_3333"] = f"online (127.0.0.1:{active_painel_port})"
     else:
         painel_dir = resolve_companion_dir(minerva_home, "painel-agents", "MINERVA_PAINEL_DIR")
+        wait_painel = lambda: find_project_service_port(project_dir, "painel-agents", 3333, saved_painel_port) is not None
         if painel_dir and (painel_dir / "painel.py").exists():
             ok = spawn_detached(
-                [py, str(painel_dir / "painel.py"), "--projeto", str(project_dir), "--sem-portal", "--ensure"],
+                [py, str(painel_dir / "painel.py"), "--projeto", str(project_dir), "--porta", str(painel_pref), "--sem-portal", "--ensure"],
                 project_dir,
-                wait_port=3333,
+                wait_fn=wait_painel,
             )
-            status["painel_3333"] = "online (127.0.0.1:3333)" if is_port_open(3333) else ("iniciado em background (:3333)" if ok else "falha ao iniciar")
         elif shutil.which("painel"):
-            ok = spawn_detached(["painel", "--projeto", str(project_dir), "--sem-portal", "--ensure"], project_dir, wait_port=3333)
-            status["painel_3333"] = "online (127.0.0.1:3333)" if is_port_open(3333) else ("iniciado via PATH (:3333)" if ok else "falha ao iniciar")
+            ok = spawn_detached(
+                ["painel", "--projeto", str(project_dir), "--porta", str(painel_pref), "--sem-portal", "--ensure"],
+                project_dir,
+                wait_fn=wait_painel,
+            )
+        else:
+            ok = False
+        resolved_p = find_project_service_port(project_dir, "painel-agents", 3333, saved_painel_port)
+        if resolved_p:
+            status["painel_port"] = resolved_p
+            status["painel_url"] = f"http://localhost:{resolved_p}"
+            status["painel_3333"] = f"online (127.0.0.1:{resolved_p})"
+        else:
+            status["painel_3333"] = "iniciado em background" if ok else "falha ao iniciar"
 
-    # 2. Kanban (:3334)
-    if is_port_open(3334):
-        status["kanban_3334"] = "online (127.0.0.1:3334)"
+    # 2. Kanban dedicado a ESTE projeto (salta automaticamente se 3334 estiver com outro workspace ou Painel)
+    active_kanban_port = find_project_service_port(project_dir, "kanban-agents", 3334, saved_kanban_port)
+    if active_kanban_port:
+        status["kanban_port"] = active_kanban_port
+        status["kanban_url"] = f"http://localhost:{active_kanban_port}"
+        status["kanban_3334"] = f"online (127.0.0.1:{active_kanban_port})"
     else:
         kanban_dir = resolve_companion_dir(minerva_home, "kanban-agents", "MINERVA_KANBAN_DIR")
+        wait_kanban = lambda: find_project_service_port(project_dir, "kanban-agents", 3334, saved_kanban_port) is not None
         if kanban_dir and (kanban_dir / "kanban.py").exists():
             ok = spawn_detached(
-                [py, str(kanban_dir / "kanban.py"), "--projeto", str(project_dir), "--sem-portal"],
+                [py, str(kanban_dir / "kanban.py"), "--projeto", str(project_dir), "--porta", str(kanban_pref), "--sem-portal", "--ensure"],
                 project_dir,
-                wait_port=3334,
+                wait_fn=wait_kanban,
             )
-            status["kanban_3334"] = "online (127.0.0.1:3334)" if is_port_open(3334) else ("iniciado em background (:3334)" if ok else "falha ao iniciar")
+            resolved_k = find_project_service_port(project_dir, "kanban-agents", 3334, saved_kanban_port)
+            if resolved_k:
+                status["kanban_port"] = resolved_k
+                status["kanban_url"] = f"http://localhost:{resolved_k}"
+                status["kanban_3334"] = f"online (127.0.0.1:{resolved_k})"
+            else:
+                status["kanban_3334"] = "iniciado em background" if ok else "falha ao iniciar"
 
     # 3. Portais e Persona Global no Maestri (quando CLI maestri ou ~/.maestri estiverem presentes)
     minerva_md_tpl = minerva_home / "templates" / "project" / ".agents" / "MINERVA.md"
@@ -656,6 +752,10 @@ def ensure_services_and_portals(minerva_home: Path, project_dir: Path, runtime_i
                     )
 
             existing_portals, target_tid = _discover_existing_maestri_portals(maestri_bin, maestri_env, project_dir)
+            p_port = int(status.get("painel_port") or 3333)
+            k_port = int(status.get("kanban_port") or 3334)
+            p_url = status.get("painel_url") or f"http://localhost:{p_port}"
+            k_url = status.get("kanban_url") or f"http://localhost:{k_port}"
             p1_res = _ensure_single_maestri_portal(
                 maestri_bin,
                 maestri_env,
@@ -663,8 +763,8 @@ def ensure_services_and_portals(minerva_home: Path, project_dir: Path, runtime_i
                 existing_portals,
                 target_tid,
                 "Painel de Agentes",
-                "http://localhost:3333",
-                3333,
+                p_url,
+                p_port,
             )
             p2_res = _ensure_single_maestri_portal(
                 maestri_bin,
@@ -673,8 +773,8 @@ def ensure_services_and_portals(minerva_home: Path, project_dir: Path, runtime_i
                 existing_portals,
                 target_tid,
                 "Kanban",
-                "http://localhost:3334",
-                3334,
+                k_url,
+                k_port,
             )
             status["maestri_portals"] = f"{p1_res} | {p2_res}"
         except Exception:
@@ -1108,8 +1208,8 @@ def main():
     print(f"  [6] Hook RTK local   : {report['rtk_hook']}")
     print(f"  [7] Modo de Sessões  : {report['session_mode']} ({project_dir / '.agents' / 'session-mode.json'})")
     print(f"  [8] Agent-Sort       : {report['agent_sort']} ({project_dir / '.agents' / 'skills.json'})")
-    print(f"  [9] Painel (:3333)   : {report['services']['painel_3333']} -> http://localhost:3333")
-    print(f"  [10] Kanban (:3334)  : {report['services']['kanban_3334']} -> http://localhost:3334 ({project_dir / '.kanban' / 'board.json'})")
+    print(f"  [9] Painel           : {report['services']['painel_3333']} -> {report['services'].get('painel_url', 'http://localhost:3333')}")
+    print(f"  [10] Kanban          : {report['services']['kanban_3334']} -> {report['services'].get('kanban_url', 'http://localhost:3334')} ({project_dir / '.kanban' / 'board.json'})")
     print(f"  [11] Portais Maestri : {report['services']['maestri_portals']}")
     if is_maestri and report.get("quotas", {}).get("recommended_team_codes"):
         print("  [12] Team CODES sugerido (Maestri Multi-CLI):")

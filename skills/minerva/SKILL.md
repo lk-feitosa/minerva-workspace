@@ -29,7 +29,7 @@ Valide o que o script cria/detecta: `.agents/runtime.json` (`maestri` vs. `antig
 ### Resposta Obrigatória ao Fechar o Bootstrap (Adaptada ao Host Real)
 Leia `.agents/runtime.json` e responda **coerentemente com o ambiente detectado**:
 
-1. **Endereços criados + Host detectado:** `~/.minerva/{vault,skills}`, `<PROJETO>/{.agents,docs,.mcp.json,.kanban/board.json}`, Painel `http://localhost:3333`, Kanban `http://localhost:3334`.
+1. **Endereços criados + Host detectado:** `~/.minerva/{vault,skills}`, `<PROJETO>/{.agents,docs,.mcp.json,.kanban/board.json}`, e as **URLs reais retornadas pelo script** (`Painel: <painel_url>` e `Kanban: <kanban_url>` — porta automática isolada por projeto, começando em `:3333`/`:3334` e saltando se outro projeto já estiver rodando).
    - **Se `host != "maestri"`:** informe claramente *"Modo Nativo (`<host_label>` — delegação via sub-agentes / Swarm, sem Maestri)"* e **não** invente `Preset Maestri` nem diga que mexeu em portais do Maestri.
 2. **Alocação Sugerida & Cotas** (de `python ~/.minerva/toolkits/minerva_quotas.py`):
    - **Se `host == "maestri"`:** tabela `Papel | Preset Maestri | Modelo Tier N-1 | Failover` + pergunta **Modo de Sessões (`ephemeral` vs `persistent`)** e **Primeira demanda**.
