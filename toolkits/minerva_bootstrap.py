@@ -1174,12 +1174,12 @@ def main():
 
     report["services"] = ensure_services_and_portals(minerva_home, project_dir, runtime_info)
 
-    # Inspeciona contas, cotas e sugestão Anti-Monocultura direto do Maestri + PC
+    # Inspeciona contas, cotas e sugestão Anti-Monocultura adaptada ao host ativo
     quotas_script = minerva_home / "toolkits" / "minerva_quotas.py"
     if quotas_script.exists():
         try:
             q_out = subprocess.run(
-                [sys.executable or "python", str(quotas_script), "--json"],
+                [sys.executable or "python", str(quotas_script), "--host", runtime_info["host"], "--json"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

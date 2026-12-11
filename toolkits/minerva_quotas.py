@@ -493,12 +493,73 @@ def pick_best_agy_model_for_role(agy_info: dict, role_key: str, use_top_tier: bo
     return (top if use_top_tier else workhorse), top
 
 
-def build_team_recommendations(providers: dict, use_top_tier: bool = False) -> list[dict]:
+def resolve_effective_host(host_arg: str) -> str:
+    """Resolve o host ativo (explicito via --host ou via .agents/runtime.json do projeto no cwd)."""
+    if host_arg and host_arg != "auto":
+        return host_arg
+    rt_file = Path.cwd() / ".agents" / "runtime.json"
+    if rt_file.is_file():
+        try:
+            doc = json.loads(rt_file.read_text(encoding="utf-8-sig", errors="ignore"))
+            if doc.get("host"):
+                return str(doc["host"])
+        except Exception:
+            pass
+    if any(os.environ.get(k) for k in ("MAESTRI_PIPE", "MAESTRI_SOCKET", "MAESTRI_SURFACE_ID", "MAESTRI_WORKSPACE_ID")):
+        return "maestri"
+    return "maestri"
+
+
+def build_team_recommendations(providers: dict, use_top_tier: bool = False, host: str = "maestri") -> list[dict]:
     available = [p for p in providers.values() if p.get("installed") and p.get("authenticated")]
     avail_ids = {p["id"] for p in available}
     usage_count = {pid: 0 for pid in avail_ids}
 
     agy_info = providers.get("antigravity", {})
+
+    # No Antigravity App / IDE nativo (fora do Maestri), NAO recomenda Codex CLI nem Claude CLI externos:
+    # usa exclusivamente sub-agentes nativos (`invoke_subagent`) com modelos da propria conta Antigravity.
+    if host == "antigravity-app":
+        tiers = detect_agy_tiers(agy_info)
+        return [
+            {
+                "role": "Front-End Specialist (agent/ui)",
+                "preset": "invoke_subagent / Swarm",
+                "recommended_model": f"{tiers['gemini_workhorse']} (ou {tiers['claude_workhorse']} — inherit)",
+                "top_tier_opt_in": f"{tiers['gemini_top']} / {tiers['claude_top']}",
+                "provider_id": "antigravity",
+                "failover_presets": ["invoke_subagent (flash)"],
+                "reason": "UI/UX, componentes, animacoes e acabamento anti-slop",
+            },
+            {
+                "role": "Back-End Specialist (agent/backend)",
+                "preset": "invoke_subagent / Swarm",
+                "recommended_model": f"{tiers['gemini_workhorse']} (inherit / flash)",
+                "top_tier_opt_in": f"{tiers['gemini_top']} / {tiers['claude_top']}",
+                "provider_id": "antigravity",
+                "failover_presets": ["invoke_subagent (flash)"],
+                "reason": "APIs, regras de negocio e banco de dados via sub-agente nativo",
+            },
+            {
+                "role": "Test & QA Specialist (agent/tests)",
+                "preset": "invoke_subagent / Swarm",
+                "recommended_model": "flash (ou inherit — Tier dia a dia)",
+                "top_tier_opt_in": tiers["gemini_workhorse"],
+                "provider_id": "antigravity",
+                "failover_presets": ["invoke_subagent (inherit)"],
+                "reason": "Testes automatizados, Playwright E2E e validacao de build/lint",
+            },
+            {
+                "role": "Code & Security Reviewer (agent/review)",
+                "preset": "invoke_subagent / Swarm",
+                "recommended_model": f"{tiers['claude_workhorse']} (Tier N-1 abaixo de {tiers['claude_top']})",
+                "top_tier_opt_in": tiers["claude_top"],
+                "provider_id": "antigravity",
+                "failover_presets": [tiers["gemini_workhorse"]],
+                "reason": "Auditoria critica, seguranca e conformidade com spec",
+            },
+        ]
+
     codex_models = providers.get("codex", {}).get("models", [])
     codex_default_id = next((m["id"] for m in codex_models if m.get("isDefault")), "gpt-6-luna")
     codex_workhorse = f"{codex_default_id} (medium — Tier dia a dia)"
@@ -581,17 +642,24 @@ def build_team_recommendations(providers: dict, use_top_tier: bool = False) -> l
     return table
 
 
-def inspect_all(live_agy: bool = False, use_top_tier: bool = False) -> dict:
+def inspect_all(live_agy: bool = False, use_top_tier: bool = False, host: str = "auto") -> dict:
     home = Path.home()
-    providers = {
-        "antigravity": query_agy_cli_direct(home, live_refresh=live_agy),
-        "codex": query_codex_cli_direct(home),
-        "claude": query_claude_cli_direct(home),
-    }
+    effective_host = resolve_effective_host(host)
+    if effective_host == "antigravity-app":
+        providers = {
+            "antigravity": query_agy_cli_direct(home, live_refresh=live_agy),
+        }
+    else:
+        providers = {
+            "antigravity": query_agy_cli_direct(home, live_refresh=live_agy),
+            "codex": query_codex_cli_direct(home),
+            "claude": query_claude_cli_direct(home),
+        }
     return {
+        "host": effective_host,
         "tier_policy": "top-tier (solicitado pelo usuario)" if use_top_tier else "tier-n-1 (workhorse do dia a dia por padrao; top-tier apenas se o usuario pedir)",
         "providers": providers,
-        "recommended_team_codes": build_team_recommendations(providers, use_top_tier=use_top_tier),
+        "recommended_team_codes": build_team_recommendations(providers, use_top_tier=use_top_tier, host=effective_host),
     }
 
 
@@ -599,10 +667,16 @@ def main():
     parser = argparse.ArgumentParser(description="Consulta Contas, TODOS os Modelos e Cotas direto dos CLIs no PC")
     parser.add_argument("--live", action="store_true", help="Força refresh ao vivo do `agy -p /usage` além do `codex app-server`")
     parser.add_argument("--top-tier", action="store_true", help="Usa o modelo #1 mais top da conta (apenas quando solicitado pelo usuário)")
+    parser.add_argument(
+        "--host",
+        choices=["auto", "maestri", "antigravity-app", "cli-standalone"],
+        default="auto",
+        help="Host ativo (auto detecta via .agents/runtime.json do cwd)",
+    )
     parser.add_argument("--json", action="store_true", help="Retorna saída estritamente em JSON")
     args = parser.parse_args()
 
-    data = inspect_all(live_agy=args.live, use_top_tier=args.top_tier)
+    data = inspect_all(live_agy=args.live, use_top_tier=args.top_tier, host=args.host)
     if args.json:
         print(json.dumps(data, indent=2, ensure_ascii=False))
         return
