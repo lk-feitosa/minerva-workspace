@@ -31,12 +31,13 @@ AI coding tools evolve every week, and every CLI or IDE creates its own isolated
 
 ## Skill Commands (`skills.sh`)
 
-Installing via `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y`) gives you **4 slash commands**:
+Installing via `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y`) gives you **5 slash commands**:
 
 | Command | Scope | Purpose |
 | :--- | :--- | :--- |
 | **`/minerva-setup`** | **1x on PC** (Any terminal) | Clones/updates `~/.minerva`, migrates existing skills & global MCPs without duplicates, creates CLI junctions, and installs the full catalog + `painel-agents` & `kanban-agents`. |
-| **`/minerva`** | **Inside each Project Workspace** | *(Run after selecting the Minerva Persona)* Bootstraps the repo (`minerva_bootstrap.py`) and activates token-saving orchestration, Council/Grill-Me, and Team CODES. |
+| **`/minerva`** | **Inside each Project Workspace** | Auto-detects the host (`Maestri`, `Antigravity App`, IDE, or CLI), runs `minerva_bootstrap.py`, and activates token-saving orchestration, Council/Grill-Me, and native subagents or Team CODES. |
+| **`/minerva-clean`** | **Inside a Project Workspace** | Surgically removes Minerva artifacts from the project (`--clean` / `/minervaend`) while preserving source code and edited `docs/`. |
 | **`/painel-agents`** | Project / Global | Opens, inspects quotas, or auto-heals the **Agent Dashboard** (`http://127.0.0.1:3333`). |
 | **`/kanban-agents`** | Project | Opens or manages the project's **Minimalist Kanban** (`http://127.0.0.1:3334` / `.kanban/board.json`). |
 
@@ -47,9 +48,10 @@ Installing via `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y`)
 ```text
 ~/.minerva/ (or %USERPROFILE%\.minerva -> single canonical root)
 │
-├── skills/                            <-- All centralized skills (4 authorial + 21 packages via skills.sh)
+├── skills/                            <-- All centralized skills (5 authorial + 21 packages via skills.sh)
 │   ├── minerva-setup/                 <-- /minerva-setup (Global PC setup)
-│   ├── minerva/                       <-- /minerva (Per-project workspace bootstrap & orchestration)
+│   ├── minerva/                       <-- /minerva (Per-project multi-host bootstrap & orchestration)
+│   ├── minerva-clean/                 <-- /minerva-clean (Safely remove Minerva from a project)
 │   ├── painel-agents/                 <-- /painel-agents (Dashboard :3333)
 │   └── kanban-agents/                 <-- /kanban-agents (Kanban :3334)
 ├── templates/project/                 <-- /minerva bootstrap templates (.agents/, docs/, .kanban/, .mcp.json, rtk)
@@ -108,13 +110,13 @@ chmod +x setup.sh && ./setup.sh
 
 Whenever you open a new or existing project:
 
-1. **Step 1 — Select the Minerva Persona:** in your main project terminal (especially inside **[Maestri Canvas](https://www.themaestri.app/pt-br)**), select the **"Minerva - Orquestrador Central"** role/persona first.
-2. **Step 2 — Run `/minerva`:** type **`/minerva`** in the project terminal.
+1. **Step 1 — Open your project terminal or IDE:** works in **[Maestri Canvas](https://www.themaestri.app/pt-br)** (select the **"Minerva - Orquestrador Central"** role/persona), **Antigravity App**, IDEs, or standalone CLI terminals.
+2. **Step 2 — Run `/minerva`:** `minerva_bootstrap.py` detects the active host in `.agents/runtime.json` (`maestri` vs. `antigravity-app` / `cli-standalone`) and adapts orchestration automatically.
 
 ### What `/minerva` executes inside the project workspace:
-1. **1-Command Bootstrap (`minerva_bootstrap.py`):** shields `.gitignore`, scaffolds `.agents/` (`AGENTS.md`, `MINERVA.md`, `roles/`), `docs/` (`spec.md`, `architecture.md`, `adr/`), `.kanban/board.json`, and classifies project skills in `.agents/skills.json` (**DAILY vs. LIBRARY** via `agent_sort.py`).
+1. **1-Command Bootstrap (`minerva_bootstrap.py`):** detects the host in `.agents/runtime.json`, shields `.gitignore`, scaffolds `.agents/` (`AGENTS.md`, `MINERVA.md`, `roles/`), `docs/` (`spec.md`, `architecture.md`, `adr/`), `.kanban/board.json`, and classifies project skills in `.agents/skills.json` (**DAILY vs. LIBRARY** via `agent_sort.py`).
 2. **Active Token Economy:** configures workspace `.mcp.json` (`context-mode` + `ai-memory`), enables the optional local `rtk` hook in `.claude/settings.local.json`, and enforces **`ponytail`** minimal-diff discipline.
-3. **Dashboard (`:3333`), Kanban (`:3334`) & Maestri Portals (Zero Duplicate Windows):** ensures both servers are running silently and checks existing Maestri Portals (`maestri list` + `workspace.json`), reusing/reloading already connected portals instead of creating new windows on every reboot.
+3. **Dashboard (`:3333`), Kanban (`:3334`) & Host-Aware Routing:** starts both local servers for the active project. Inside **Maestri**, it reuses/reloads existing Portals without duplicates; inside **Antigravity App / IDEs**, it runs standalone via native subagents without touching unrelated `~/.maestri/` workspaces. *(To remove Minerva from a project later, run `/minerva-clean`).*
 4. **All Models & Quotas Directly from Local CLIs + Tier N-1 Policy (`minerva_quotas.py` — Anti-Monoculture):** queries installed CLIs directly (`agy`, `codex`, `claude`) to list **every available model** and defaults to the **Tier N-1 / daily workhorse model** of each account (e.g., `Hydrogen` below `Neon`/`Argon` on Gemini; `Sonnet` below `Fable`/`Opus` on Claude; `medium` effort on Codex), reserving the flagship top model only when explicitly requested (`--top-tier`), **without spawning an all-same-AI monoculture team**.
 5. **Mandatory Backlog Approval Gate + Previous Sprint Archiving (`--archive-sprint`):** upon receiving a request, archives the previous sprint into `.kanban/archive/`, creates **the complete task Backlog in `.kanban/board.json`**, and **waits for your explicit Backlog approval ("OK")** before Team CODES starts executing tasks.
 6. **Per-Role Skill & MCP Plan with Gate Approval (`agent_sort.py --team-plan` + Opt-In `find-skills`):** before the team starts, Minerva outputs each role's Tier N-1 model alongside its exact active skills and MCPs (Local-First) so you can approve, add, swap, or remove them at the Gate — triggering **`find-skills`** (`npx skills find`) only on local gaps or explicit request, never installing without approval.

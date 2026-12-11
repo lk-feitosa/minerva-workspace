@@ -81,7 +81,7 @@ def merge_mcp_json(project_dir: Path, template_mcp: Path) -> str:
         return "criado (context-mode + ai-memory)"
 
     try:
-        cur_data = json.loads(target.read_text(encoding="utf-8"))
+        cur_data = json.loads(target.read_text(encoding="utf-8-sig"))
     except Exception:
         return "existente (JSON customizado preservado)"
 
@@ -225,6 +225,94 @@ def spawn_detached(cmd: list[str], cwd: Path, wait_port: int | None = None) -> b
         return False
 
 
+def detect_runtime_host(project_dir: Path) -> dict:
+    """Detecta com precisao se o projeto esta rodando dentro do Maestri Canvas ou em IDE/CLI standalone."""
+    proj_resolved = str(project_dir.resolve()).lower()
+    maestri_dir = Path(os.environ.get("MAESTRI_DATA_DIR") or (Path.home() / ".maestri"))
+    ws_id_env = os.environ.get("MAESTRI_WORKSPACE_ID")
+    has_live_maestri_ipc = any(
+        os.environ.get(k)
+        for k in ("MAESTRI_SURFACE_ID", "MAESTRI_SOCKET", "MAESTRI_PIPE", "MAESTRI_TERMINAL_ID", "MAESTRI_WORKSPACE_ID")
+    )
+
+    matched_workspace_id = None
+    if (maestri_dir / "workspaces").is_dir():
+        try:
+            for wf in sorted(
+                (maestri_dir / "workspaces").glob("*/workspace.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            ):
+                try:
+                    payload = json.loads(wf.read_text(encoding="utf-8", errors="ignore")).get("payload") or {}
+                    wd = str(payload.get("workingDirectory") or "").strip()
+                    if wd and str(Path(wd).resolve()).lower() == proj_resolved:
+                        matched_workspace_id = wf.parent.name
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    if ws_id_env and (maestri_dir / "workspaces" / ws_id_env / "workspace.json").exists():
+        try:
+            payload = json.loads(
+                (maestri_dir / "workspaces" / ws_id_env / "workspace.json").read_text(encoding="utf-8", errors="ignore")
+            ).get("payload") or {}
+            wd = str(payload.get("workingDirectory") or "").strip()
+            if wd and str(Path(wd).resolve()).lower() != proj_resolved:
+                # Env aponta para outro workspace do Maestri que nao e este projeto
+                has_live_maestri_ipc = False
+        except Exception:
+            pass
+
+    is_maestri = bool(matched_workspace_id and (has_live_maestri_ipc or (project_dir / ".maestri" / "roles").is_dir()))
+    if not is_maestri and has_live_maestri_ipc and not matched_workspace_id:
+        # Sessao Maestri sem workingDirectory gravado ainda no workspace.json
+        is_maestri = True
+
+    if is_maestri:
+        return {
+            "host": "maestri",
+            "host_label": "Maestri Spatial Canvas",
+            "orchestrator_mode": "maestri_team_codes",
+            "maestri_detected": True,
+            "workspace_id": matched_workspace_id or ws_id_env,
+        }
+
+    # Fora do Maestri: Antigravity App, Cursor, VS Code, Claude Code CLI, Codex CLI ou terminal puro
+    if any(k.startswith("ANTIGRAVITY") or k.startswith("GEMINI_") for k in os.environ) or (
+        Path.home() / ".gemini" / "antigravity"
+    ).exists():
+        host_id = "antigravity-app"
+        host_label = "Antigravity App / IDE (Sub-agentes Nativos)"
+    else:
+        host_id = "cli-standalone"
+        host_label = "IDE / Terminal CLI Standalone (Sub-agentes Nativos)"
+
+    return {
+        "host": host_id,
+        "host_label": host_label,
+        "orchestrator_mode": "native_subagents",
+        "maestri_detected": False,
+        "workspace_id": None,
+    }
+
+
+def write_runtime_manifest(project_dir: Path, runtime_info: dict) -> str:
+    target = project_dir / ".agents" / "runtime.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "host": runtime_info["host"],
+        "host_label": runtime_info["host_label"],
+        "orchestrator_mode": runtime_info["orchestrator_mode"],
+        "maestri_detected": runtime_info["maestri_detected"],
+        "project_dir": str(project_dir.resolve()),
+    }
+    target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return f"{runtime_info['host']} ({runtime_info['orchestrator_mode']})"
+
+
 def _discover_existing_maestri_portals(
     maestri_bin: str,
     maestri_env: dict,
@@ -271,7 +359,7 @@ def _discover_existing_maestri_portals(
         except Exception:
             continue
         wd = str(payload.get("workingDirectory") or "").strip()
-        if wd and str(Path(wd).resolve()).lower() != proj_resolved and len(ws_files) > 1:
+        if not wd or str(Path(wd).resolve()).lower() != proj_resolved:
             continue
 
         portal_nodes: dict[str, dict] = {}
@@ -442,8 +530,14 @@ def _ensure_single_maestri_portal(
     return f"{title} (criado)"
 
 
-def ensure_services_and_portals(minerva_home: Path, project_dir: Path) -> dict:
-    status = {"painel_3333": "offline", "kanban_3334": "offline", "maestri_portals": "skipped"}
+def ensure_services_and_portals(minerva_home: Path, project_dir: Path, runtime_info: dict | None = None) -> dict:
+    runtime_info = runtime_info or detect_runtime_host(project_dir)
+    is_maestri = runtime_info["host"] == "maestri"
+    status = {
+        "painel_3333": "offline",
+        "kanban_3334": "offline",
+        "maestri_portals": "nao aplicavel (rodando fora do Maestri)" if not is_maestri else "skipped",
+    }
     py = sys.executable or "python"
 
     # 1. Painel (:3333)
@@ -540,7 +634,7 @@ def ensure_services_and_portals(minerva_home: Path, project_dir: Path) -> dict:
         except Exception:
             pass
 
-    if maestri_bin and (has_maestri_env or (project_dir / ".maestri").exists()):
+    if is_maestri and maestri_bin and (has_maestri_env or (project_dir / ".maestri" / "roles").is_dir()):
         try:
             if minerva_prompt:
                 res = subprocess.run(
@@ -666,6 +760,212 @@ def archive_previous_sprint(project_dir: Path, sprint_label: str) -> str:
     return f"arquivado ({len(cards)} cartoes salvos em .kanban/archive/{archive_path.name})"
 
 
+def _stop_project_daemons(project_dir: Path) -> list[str]:
+    """Encerra instancias do painel.py / kanban.py vinculadas apenas a este projeto."""
+    stopped = []
+    proj_resolved = str(project_dir.resolve()).lower()
+    if os.name == "nt":
+        try:
+            ps = (
+                "Get-CimInstance Win32_Process | Where-Object { "
+                "$_.CommandLine -like '*painel.py*' -or $_.CommandLine -like '*kanban.py*' "
+                "} | Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress"
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="ignore",
+                timeout=6,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+            raw = (res.stdout or "").strip()
+            if raw:
+                items = json.loads(raw)
+                if isinstance(items, dict):
+                    items = [items]
+                for item in items:
+                    cmd = str(item.get("CommandLine") or "").lower()
+                    pid = item.get("ProcessId")
+                    if pid and proj_resolved in cmd:
+                        subprocess.run(
+                            ["taskkill", "/PID", str(pid), "/F"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=4,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                        )
+                        stopped.append(f"PID {pid}")
+        except Exception:
+            pass
+    else:
+        try:
+            res = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=4)
+            for line in (res.stdout or "").splitlines():
+                if ("painel.py" in line or "kanban.py" in line) and proj_resolved in line.lower():
+                    pid_str = line.strip().split(None, 1)[0]
+                    if pid_str.isdigit():
+                        os.kill(int(pid_str), 15)
+                        stopped.append(f"PID {pid_str}")
+        except Exception:
+            pass
+    return stopped
+
+
+def clean_project_minerva(project_dir: Path, templates_dir: Path, purge_docs: bool = False) -> dict:
+    """Remove os artefatos da Minerva do projeto sem destruir arquivos autorais do repositorio."""
+    report = {
+        "project_dir": str(project_dir.resolve()),
+        "stopped_services": _stop_project_daemons(project_dir),
+        "removed": [],
+        "cleaned_files": [],
+        "preserved_docs": [],
+    }
+
+    # 1. Pastas exclusivas da Minerva (.agents e .kanban)
+    for rel_dir in (".agents", ".kanban"):
+        d = project_dir / rel_dir
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+            report["removed"].append(f"{rel_dir}/")
+
+    # 2. Arquivos criados pelo painel em .maestri/ (remove .maestri apenas se ficar vazia)
+    maestri_dir = project_dir / ".maestri"
+    if maestri_dir.is_dir():
+        for fname in ("ports.json", "activity.json"):
+            fp = maestri_dir / fname
+            if fp.is_file():
+                fp.unlink(missing_ok=True)
+                report["removed"].append(f".maestri/{fname}")
+        if not any(maestri_dir.iterdir()):
+            maestri_dir.rmdir()
+            report["removed"].append(".maestri/")
+
+    # 3. AGENTS.md da raiz (apenas se contiver assinatura Minerva)
+    root_agents = project_dir / "AGENTS.md"
+    if root_agents.is_file():
+        txt = root_agents.read_text(encoding="utf-8", errors="ignore")
+        if "Minerva" in txt or ".agents/MINERVA.md" in txt:
+            root_agents.unlink(missing_ok=True)
+            report["removed"].append("AGENTS.md")
+
+    # 4. Limpa context-mode e ai-memory do .mcp.json preservando outros MCPs
+    mcp_file = project_dir / ".mcp.json"
+    if mcp_file.is_file():
+        try:
+            mcp_doc = json.loads(mcp_file.read_text(encoding="utf-8-sig"))
+            servers = mcp_doc.get("mcpServers") or {}
+            changed = False
+            for key in ("context-mode", "ai-memory"):
+                if key in servers:
+                    servers.pop(key, None)
+                    changed = True
+            if changed:
+                if not servers and set(mcp_doc.keys()) <= {"mcpServers"}:
+                    mcp_file.unlink(missing_ok=True)
+                    report["removed"].append(".mcp.json")
+                else:
+                    mcp_doc["mcpServers"] = servers
+                    mcp_file.write_text(json.dumps(mcp_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    report["cleaned_files"].append(".mcp.json (-context-mode, -ai-memory)")
+        except Exception:
+            pass
+
+    # 5. Limpa hook rtk hook claude do .claude/settings.local.json
+    claude_local = project_dir / ".claude" / "settings.local.json"
+    if claude_local.is_file():
+        try:
+            st_doc = json.loads(claude_local.read_text(encoding="utf-8"))
+            pre = (st_doc.get("hooks") or {}).get("PreToolUse") or []
+            new_pre = []
+            removed_rtk = False
+            for entry in pre:
+                hooks_list = [h for h in (entry.get("hooks") or []) if h.get("command") != "rtk hook claude"]
+                if len(hooks_list) != len(entry.get("hooks") or []):
+                    removed_rtk = True
+                if hooks_list:
+                    entry["hooks"] = hooks_list
+                    new_pre.append(entry)
+            if removed_rtk:
+                if new_pre:
+                    st_doc["hooks"]["PreToolUse"] = new_pre
+                else:
+                    st_doc["hooks"].pop("PreToolUse", None)
+                if not st_doc.get("hooks"):
+                    st_doc.pop("hooks", None)
+                if not st_doc:
+                    claude_local.unlink(missing_ok=True)
+                    report["removed"].append(".claude/settings.local.json")
+                    claude_dir = project_dir / ".claude"
+                    if claude_dir.is_dir() and not any(claude_dir.iterdir()):
+                        claude_dir.rmdir()
+                        report["removed"].append(".claude/")
+                else:
+                    claude_local.write_text(json.dumps(st_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    report["cleaned_files"].append(".claude/settings.local.json (-rtk)")
+        except Exception:
+            pass
+
+    # 6. Limpa apenas o bloco/regras da Minerva do .gitignore
+    gi_file = project_dir / ".gitignore"
+    tpl_gi = templates_dir / ".gitignore.minerva"
+    if gi_file.is_file() and tpl_gi.is_file():
+        try:
+            tpl_entries = {
+                l.strip()
+                for l in tpl_gi.read_text(encoding="utf-8").splitlines()
+                if l.strip() and not l.strip().startswith("#")
+            }
+            orig_lines = gi_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+            kept = [
+                l for l in orig_lines
+                if l.strip() != "# --- Minerva Workspace Shield ---" and l.strip() not in tpl_entries
+            ]
+            while kept and not kept[-1].strip():
+                kept.pop()
+            if len(kept) != len(orig_lines):
+                if not kept:
+                    gi_file.unlink(missing_ok=True)
+                    report["removed"].append(".gitignore")
+                else:
+                    gi_file.write_text("\n".join(kept) + "\n", encoding="utf-8")
+                    report["cleaned_files"].append(".gitignore (-Minerva Shield)")
+        except Exception:
+            pass
+
+    # 7. docs/: sempre remove docs/ports.md (gerado pelo painel); demais só se intactos do template ou --purge-docs
+    docs_dir = project_dir / "docs"
+    if docs_dir.is_dir():
+        ports_md = docs_dir / "ports.md"
+        if ports_md.is_file():
+            ports_md.unlink(missing_ok=True)
+            report["removed"].append("docs/ports.md")
+        for doc_rel in ("docs/spec.md", "docs/architecture.md", "docs/adr/0001-architecture-decision-template.md"):
+            target_doc = project_dir / doc_rel
+            tpl_doc = templates_dir / doc_rel
+            if not target_doc.is_file():
+                continue
+            is_untouched = (
+                tpl_doc.is_file()
+                and target_doc.read_text(encoding="utf-8", errors="ignore").strip()
+                == tpl_doc.read_text(encoding="utf-8", errors="ignore").strip()
+            )
+            if purge_docs or is_untouched:
+                target_doc.unlink(missing_ok=True)
+                report["removed"].append(doc_rel)
+            else:
+                report["preserved_docs"].append(doc_rel)
+        adr_dir = docs_dir / "adr"
+        if adr_dir.is_dir() and not any(adr_dir.iterdir()):
+            adr_dir.rmdir()
+        if not any(docs_dir.iterdir()):
+            docs_dir.rmdir()
+            report["removed"].append("docs/")
+
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description="Bootstrap determinístico de projeto (/minerva)")
     parser.add_argument("project_dir", nargs="?", default=".", help="Diretório raiz do projeto")
@@ -681,6 +981,8 @@ def main():
         default=None,
         help="Arquiva o sprint anterior em .kanban/archive/<data>_<nome>.json e limpa o board.json para o novo Backlog",
     )
+    parser.add_argument("--clean", "--uninstall", action="store_true", dest="clean", help="Remove artefatos da Minerva deste projeto (/minerva-clean)")
+    parser.add_argument("--purge-docs", action="store_true", help="Com --clean, remove também docs/spec.md e docs/architecture.md mesmo editados")
     parser.add_argument("--force", action="store_true", help="Sobrescreve arquivos de template existentes")
     parser.add_argument("--json", action="store_true", help="Saída em JSON")
     args = parser.parse_args()
@@ -688,10 +990,29 @@ def main():
     minerva_home = Path(__file__).resolve().parent.parent
     templates_dir = minerva_home / "templates" / "project"
     project_dir = Path(args.project_dir).resolve()
+
+    if args.clean:
+        clean_res = clean_project_minerva(project_dir, templates_dir, purge_docs=args.purge_docs)
+        if args.json:
+            print(json.dumps(clean_res, indent=2, ensure_ascii=False))
+        else:
+            print("=======================================================")
+            print(f"  MINERVA CLEAN (/minerva-clean): {project_dir.name}")
+            print("=======================================================")
+            print(f"  [1] Servicos parados : {', '.join(clean_res['stopped_services']) or 'nenhum neste projeto'}")
+            print(f"  [2] Itens removidos  : {', '.join(clean_res['removed']) or 'nenhum'}")
+            print(f"  [3] Arquivos limpos  : {', '.join(clean_res['cleaned_files']) or 'nenhum'}")
+            print(f"  [4] Docs preservados : {', '.join(clean_res['preserved_docs']) or 'nenhum'}")
+            print("=======================================================")
+        return
+
     project_dir.mkdir(parents=True, exist_ok=True)
+    runtime_info = detect_runtime_host(project_dir)
 
     report = {
         "project_dir": str(project_dir),
+        "runtime": runtime_info,
+        "runtime_file": write_runtime_manifest(project_dir, runtime_info),
         "gitignore": merge_gitignore(project_dir, templates_dir / ".gitignore.minerva"),
         "created_files": [],
         "preserved_files": [],
@@ -751,7 +1072,7 @@ def main():
         except Exception as e:
             report["agent_sort"] = f"erro ({e})"
 
-    report["services"] = ensure_services_and_portals(minerva_home, project_dir)
+    report["services"] = ensure_services_and_portals(minerva_home, project_dir, runtime_info)
 
     # Inspeciona contas, cotas e sugestão Anti-Monocultura direto do Maestri + PC
     quotas_script = minerva_home / "toolkits" / "minerva_quotas.py"
@@ -774,31 +1095,38 @@ def main():
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
 
+    is_maestri = runtime_info["host"] == "maestri"
     print("=======================================================")
-    print(f"  🐍 MINERVA WORKSPACE BOOTSTRAP: {project_dir.name}")
+    print(f"  MINERVA WORKSPACE BOOTSTRAP: {project_dir.name}")
     print("=======================================================")
-    print(f"  [0] Cofre do Obsidian: {minerva_home / 'vault'}")
-    print(f"  [1] .gitignore       : {report['gitignore']} ({project_dir / '.gitignore'})")
-    print(f"  [2] Governanca & Docs: {project_dir / '.agents'} | {project_dir / 'docs'}")
-    print(f"  [3] Arquivos criados : {len(report['created_files'])} ({', '.join(report['created_files']) if report['created_files'] else 'nenhum novo'})")
-    print(f"  [4] .mcp.json        : {report['mcp_json']} ({project_dir / '.mcp.json'})")
-    print(f"  [5] Hook RTK local   : {report['rtk_hook']}")
-    print(f"  [6] Modo de Sessões  : {report['session_mode']} ({project_dir / '.agents' / 'session-mode.json'})")
-    print(f"  [7] Agent-Sort       : {report['agent_sort']} ({project_dir / '.agents' / 'skills.json'})")
-    print(f"  [8] Painel (:3333)   : {report['services']['painel_3333']} -> http://localhost:3333")
-    print(f"  [9] Kanban (:3334)   : {report['services']['kanban_3334']} -> http://localhost:3334 ({project_dir / '.kanban' / 'board.json'})")
-    print(f"  [10] Portais Maestri : {report['services']['maestri_portals']}")
-    if report.get("quotas", {}).get("recommended_team_codes"):
-        print("  [11] Team CODES sugerido (Direto dos CLIs no PC):")
+    print(f"  [0] Host Runtime     : {runtime_info['host_label']} (.agents/runtime.json)")
+    print(f"  [1] Cofre do Obsidian: {minerva_home / 'vault'}")
+    print(f"  [2] .gitignore       : {report['gitignore']} ({project_dir / '.gitignore'})")
+    print(f"  [3] Governanca & Docs: {project_dir / '.agents'} | {project_dir / 'docs'}")
+    print(f"  [4] Arquivos criados : {len(report['created_files'])} ({', '.join(report['created_files']) if report['created_files'] else 'nenhum novo'})")
+    print(f"  [5] .mcp.json        : {report['mcp_json']} ({project_dir / '.mcp.json'})")
+    print(f"  [6] Hook RTK local   : {report['rtk_hook']}")
+    print(f"  [7] Modo de Sessões  : {report['session_mode']} ({project_dir / '.agents' / 'session-mode.json'})")
+    print(f"  [8] Agent-Sort       : {report['agent_sort']} ({project_dir / '.agents' / 'skills.json'})")
+    print(f"  [9] Painel (:3333)   : {report['services']['painel_3333']} -> http://localhost:3333")
+    print(f"  [10] Kanban (:3334)  : {report['services']['kanban_3334']} -> http://localhost:3334 ({project_dir / '.kanban' / 'board.json'})")
+    print(f"  [11] Portais Maestri : {report['services']['maestri_portals']}")
+    if is_maestri and report.get("quotas", {}).get("recommended_team_codes"):
+        print("  [12] Team CODES sugerido (Maestri Multi-CLI):")
         for rec in report["quotas"]["recommended_team_codes"]:
             fo = ", ".join(rec.get("failover_presets", []))
             mdl = rec.get("recommended_model", "")
             print(f"       • {rec['role']:<36} -> {rec['preset']} [{mdl}] (Failover: {fo})")
+    elif not is_maestri:
+        print("  [12] Orquestracao    : Sub-agentes Nativos / Swarm (IDE/CLI fora do Maestri)")
     print("-------------------------------------------------------")
     print("  👉 PERGUNTE AO USUARIO NA RESPOSTA DO /minerva:")
-    print("     1) Modo de Sessoes: [1] Temporarias/Isoladas (ephemeral - nao polui /resume global)")
-    print("                         [2] Normais/Salvas no Historico (persistent - aparece no /resume)")
-    print("     2) Qual e a primeira demanda ou funcionalidade que vamos construir?")
+    if is_maestri:
+        print("     1) Modo de Sessoes: [1] Temporarias/Isoladas (ephemeral - nao polui /resume global)")
+        print("                         [2] Normais/Salvas no Historico (persistent - aparece no /resume)")
+        print("     2) Qual e a primeira demanda ou funcionalidade que vamos construir?")
+    else:
+        print("     1) Qual e a primeira demanda ou funcionalidade que vamos construir? (ou use /minerva-clean para remover a Minerva do projeto)")
     print("=======================================================")
 
 

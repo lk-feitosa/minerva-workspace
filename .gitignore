@@ -20,6 +20,7 @@ graphify-out/
 skills/*
 !skills/minerva/
 !skills/minerva-setup/
+!skills/minerva-clean/
 !skills/painel-agents/
 !skills/kanban-agents/
 tools/

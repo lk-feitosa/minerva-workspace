@@ -24,12 +24,13 @@ Este guia mostra como instalar o ecossistema **Minerva** em qualquer computador 
 
 ## 2. Comandos da Suite Minerva (`skills.sh`)
 
-Ao instalar `lk-feitosa/minerva-workspace`, você tem **4 comandos (`/` commands)** separados por função:
+Ao instalar `lk-feitosa/minerva-workspace`, você tem **5 comandos (`/` commands)** separados por função:
 
 | Comando | Onde Usar | O que faz |
 | :--- | :--- | :--- |
 | **`/minerva-setup`** | **1x no PC** | Instala/atualiza `~/.minerva`, migra skills e MCPs globais antigos sem duplicar, cria junctions e baixa todas as skills + `painel-agents` e `kanban-agents`. |
-| **`/minerva`** | **No Workspace do Projeto** | *(Após selecionar a Persona Minerva)* Roda `minerva_bootstrap.py` e assume a orquestração do projeto com `ponytail`, `context-mode`, `rtk`, Conselho/Grill-Me e Team CODES. |
+| **`/minerva`** | **No Workspace do Projeto** | Detecta o host (`Maestri` ou `Antigravity App / IDE / CLI`), roda `minerva_bootstrap.py` e assume a orquestração do projeto com `ponytail`, `context-mode`, `rtk`, Conselho/Grill-Me e sub-agentes / Team CODES. |
+| **`/minerva-clean`** | **No Workspace do Projeto** | Remove de forma cirúrgica os artefatos da Minerva do projeto (`--clean` / `/minervaend`), preservando código e `docs/` autorais. |
 | **`/painel-agents`** | Projeto / Global | Abre, consulta cotas ou faz auto-heal do Painel de Agentes (`:3333`). |
 | **`/kanban-agents`** | Projeto | Abre ou opera o Kanban Minimalista (`:3334` / `.kanban/board.json`). |
 

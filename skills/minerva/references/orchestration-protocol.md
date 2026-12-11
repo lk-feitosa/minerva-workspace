@@ -45,9 +45,13 @@ main / develop
    * **Fallback de Lacuna (`find-skills` — exclusiva da Minerva):** se `--team-plan` detectar lacuna local (`suggest_find_skills: true`) ou o usuário solicitar no Gate, rode `npx skills find <termo>`, proponha a skill no Gate e só execute `npx skills add <pacote> -g -y` após aprovação do usuário. Sub-agentes nunca instalam skills sozinhos.
    * **Injeção no Prompt:** no comando `maestri ask "<Terminal>"`, **liste explicitamente as skills e MCPs aprovados** (ex.: *"Antes de codar, leia `~/.minerva/skills/unslop/SKILL.md`, `~/.minerva/skills/emil-design-eng/SKILL.md`, use os MCPs `context-mode` e `ai-memory`, e aplique `ponytail`"*).
 
-## 4. Escolha do Modo de Sessão (`ephemeral` vs. `persistent`), Handshake & Failover Automático de IA (Leis 9 & 10)
+## 4. Detecção de Host (`maestri` vs. `antigravity-app` / IDE), Modo de Sessão & Failover (Leis 9 & 10)
 
-1. **Escolha do Modo de Sessão no Projeto (`.agents/session-mode.json`):**
+0. **Roteamento por `.agents/runtime.json`:**
+   * **`host == "maestri"`:** delegue via terminais do Maestri (`maestri list` → `maestri recruit` → `maestri ask`), com anti-monocultura multi-CLI e failover `--replace`.
+   * **`host != "maestri"` (`antigravity-app` / IDE / CLI standalone):** **não** execute comandos `maestri` e não tente recrutar terminais externos. Despache os papéis do Backlog via **`invoke_subagent`** (ou `/swarm` quando solicitado), injetando o papel (`.agents/roles/<papel>.md`), as skills e MCPs aprovados no prompt de cada sub-agente.
+
+1. **Escolha do Modo de Sessão no Projeto (`.agents/session-mode.json` — apenas `host == "maestri"`):**
    * Pergunte ao usuário no `/minerva` se prefere:
      * **`ephemeral` (Sessões Temporárias/Isoladas — Recomendado):** aplica isolamento real via `--command` do `maestri recruit` em **Claude Code** (`claude --no-session-persistence`) e **Codex** (`CODEX_SQLITE_HOME` em `.agents/cache/codex-home`). **Nota transparente sobre Antigravity (`agy`):** o `agy` não possui flag nativa de sessão efêmera — para não multiplicar conversas no `/resume`, reutilize rigorosamente **1 terminal fixo por papel** (nunca `dismiss` + `recruit`), priorize Codex/Claude para tarefas descartáveis e oriente o uso de `Ctrl+F` (*Grouped View*) no `/resume`.
      * **`persistent` (Sessões Salvas no Histórico):** sub-agentes salvam no histórico global para inspeção posterior via `/resume`.

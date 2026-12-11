@@ -26,9 +26,10 @@ updated_at: "2026-11-07T08:00:00-03:00"
 ```text
 ~/.minerva/ (ou %USERPROFILE%\.minerva)    <-- Raiz Canônica Global de IA
 │
-├── 📁 skills/                            <-- Todas as skills centralizadas (4 autorais + 21 pacotes curados via skills.sh)
+├── 📁 skills/                            <-- Todas as skills centralizadas (5 autorais + 21 pacotes curados via skills.sh)
 │   ├── minerva-setup                     (/minerva-setup — Configuração global do PC, skills e MCPs)
-│   ├── minerva                           (/minerva — Orquestrador & bootstrap completo de projeto)
+│   ├── minerva                           (/minerva — Orquestrador multi-host & bootstrap completo de projeto)
+│   ├── minerva-clean                     (/minerva-clean — Remoção cirúrgica da Minerva no projeto)
 │   ├── painel-agents                     (/painel-agents — Painel local de cotas e telemetria :3333)
 │   ├── kanban-agents                     (/kanban-agents — Kanban minimalista :3334)
 │   ├── agent-desktop                     (Computer Use & Automação de Telas)
