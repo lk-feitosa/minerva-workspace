@@ -84,7 +84,7 @@ Detalhes extras em [references/orchestration-protocol.md](references/orchestrati
 
 ## 3. Protocolo Obrigatório Pós-Aprovação (Ao Receber "OK")
 
-**PARE antes de abrir qualquer arquivo de código**, mova os cards para `Em Progresso` em `.kanban/board.json` e execute conforme `.agents/runtime.json`:
+**PARE antes de abrir qualquer arquivo de código**, mova os cards aprovados para `A Fazer` (`col-todo`) em `.kanban/board.json`, passe para `Em Progresso` (`col-progresso`) **apenas os cards já despachados agora** (sem mover QA/Reviewer antes da hora), e execute conforme `.agents/runtime.json`:
 
 - **Modo A — `host == "maestri"` (Team CODES em Terminais Maestri):**
   1. `maestri list` (*Reuse Before Recruiting*).
@@ -94,7 +94,7 @@ Detalhes extras em [references/orchestration-protocol.md](references/orchestrati
 - **Modo B — `host != "maestri"` (Orca / Antigravity App / IDE / CLI Standalone):**
   1. **Nunca** execute `maestri recruit` ou `maestri list`.
   2. Despache cada papel aprovado via sub-agentes nativos do host (`invoke_subagent` / `/swarm` no Antigravity App, ou spawn/sub-agentes nativos do Orca/Codex/Claude), definindo o papel e incluindo no prompt: ID da task, branch, `.agents/roles/<papel>.md`, caminhos `~/.minerva/skills/<skill>/SKILL.md`, MCPs aprovados e `ponytail`.
-  3. Monitore os retornos dos sub-agentes, atualize `.kanban/board.json` (`Revisão` → `Concluído`) e mantenha a regra de **zero auto-codificação** no agente orquestrador.
+  3. Monitore os retornos dos sub-agentes e atualize cada card **individualmente** em `.kanban/board.json` (`Em Progresso` → `Revisão` ao concluir implementação; **proibido pular `Revisão`**; só mover para `Concluído` após aprovação do `Reviewer` e `Test & QA`), mantendo **zero auto-codificação** no agente orquestrador.
 
 ---
 
