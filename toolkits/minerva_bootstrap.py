@@ -868,17 +868,34 @@ def archive_previous_sprint(project_dir: Path, sprint_label: str) -> str:
     archive_dir.mkdir(parents=True, exist_ok=True)
     archive_path = archive_dir / f"{stamp}_{slug}.json"
 
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     archive_doc = {
         "sprint": sprint_label,
-        "archived_at": datetime.datetime.now().isoformat(),
+        "archived_at": now_iso,
         "total_cards": len(cards),
         "cartoes": cards,
     }
     archive_path.write_text(json.dumps(archive_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    sprints_antigas = board.get("sprints_arquivadas") or []
+    sprints_antigas.append({
+        "id": f"sprint-{int(datetime.datetime.now().timestamp())}",
+        "nome": sprint_label,
+        "arquivadaEm": now_iso,
+        "total_tarefas": len(cards),
+        "tarefas": cards,
+    })
+    board["sprints_arquivadas"] = sprints_antigas
+    m_num = re.search(r"\d+", sprint_label)
+    if m_num:
+        prox_num = int(m_num.group(0)) + 1
+        board["sprint_atual"] = re.sub(r"\d+", str(prox_num), sprint_label, count=1)
+    else:
+        board["sprint_atual"] = f"Sprint {len(sprints_antigas) + 1}"
+
     board["cartoes"] = []
     board_file.write_text(json.dumps(board, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return f"arquivado ({len(cards)} cartoes salvos em .kanban/archive/{archive_path.name})"
+    return f"arquivado ({len(cards)} cartoes salvos em .kanban/archive/{archive_path.name}; sprint_atual={board['sprint_atual']})"
 
 
 def _stop_project_daemons(project_dir: Path) -> list[str]:
