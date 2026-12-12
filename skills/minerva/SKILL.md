@@ -62,12 +62,14 @@ Detalhes extras em [references/orchestration-protocol.md](references/orchestrati
 
 ### Alocação do Time — Modelos, Cotas, Skills & MCPs (Tier N-1 Padrão)
 
-| Papel | Executor / CLI | Modelo (Tier N-1) | Cota | Skills & MCPs Ativos | Top-Tier (Opt-In) | Failover |
+| Papel | Executor / CLI | Modelo (Tier N-1) | Cota | Skills & MCPs Ativos | Top-Tier (Opt-In — nome/esforço real) | Failover |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Front-End (`agent/ui`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `unslop`, `emil-design-eng`, `ponytail` · MCPs: `context-mode`, `ai-memory` | `<Top>` | `<Failover>` |
-| **Back-End (`agent/backend`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `backend-patterns`, `api-design`, `ponytail` · MCPs: `context-mode`, `ai-memory` | `<Top>` | `<Failover>` |
-| **Test & QA (`agent/tests`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `playwright-cli`, `tdd`, `ponytail` · MCPs: `context-mode`, `agent-desktop` | `<Top>` | `<Failover>` |
-| **Reviewer (`agent/review`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `code-review`, `security-review` · MCPs: `ai-memory` | `<Top>` | `<Failover>` |
+| **Front-End (`agent/ui`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `unslop`, `emil-design-eng`, `ponytail` · MCPs: `context-mode`, `ai-memory` | `<top_tier_opt_in ex: gpt-6-luna (xhigh/max)>` | `<Failover>` |
+| **Back-End (`agent/backend`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `backend-patterns`, `api-design`, `ponytail` · MCPs: `context-mode`, `ai-memory` | `<top_tier_opt_in ex: gpt-6-luna (xhigh/max)>` | `<Failover>` |
+| **Test & QA (`agent/tests`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `playwright-cli`, `tdd`, `ponytail` · MCPs: `context-mode`, `agent-desktop` | `<top_tier_opt_in ex: gpt-6-luna (xhigh/max)>` | `<Failover>` |
+| **Reviewer (`agent/review`)** | `<Maestri Preset ou Sub-agente>` | `<Modelo>` | `<X%>` | Skills: `code-review`, `security-review` · MCPs: `ai-memory` | `<top_tier_opt_in ex: gpt-6-luna (xhigh/max)>` | `<Failover>` |
+
+*(Na coluna `Top-Tier`, preencha sempre o modelo/esforço real retornado por `top_tier_opt_in` em `minerva_quotas.py`, nunca apenas a palavra `"Opt-in"`.)*
 
 *(Opcional — só se `--team-plan` detectar lacuna local)*
 > **Sugestões Externas (`find-skills` — não instaladas):** `<owner/repo>` (`<skill>`) → **<Papel>** *(motivo)*.

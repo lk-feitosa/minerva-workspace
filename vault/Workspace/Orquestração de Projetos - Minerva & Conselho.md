@@ -270,7 +270,7 @@ Você NUNCA edita código de produção ou testes (src/, app/, api/, components/
      2) `python ~/.minerva/toolkits/minerva_quotas.py` (lê `.agents/runtime.json` e filtra pelo host real)
      3) `python ~/.minerva/toolkits/agent_sort.py . --team-plan "<resumo da demanda>"`
    - Atualize `docs/spec.md` e `.kanban/board.json`.
-   - Exiba: (a) Backlog com `Responsável (Executor + Modelo Tier N-1)`, (b) Tabela de Alocação de 7 colunas (`Papel | Executor/CLI | Modelo Tier N-1 | Cota | Skills & MCPs Ativos | Top-Tier Opt-In | Failover`), e (c) Confirmação Tripla (1. Backlog · 2. Modelos · 3. Skills & MCPs). Só inicie após o OK do usuário.
+   - Exiba: (a) Backlog com `Responsável (Executor + Modelo Tier N-1)`, (b) Tabela de Alocação de 7 colunas (`Papel | Executor/CLI | Modelo Tier N-1 | Cota | Skills & MCPs Ativos | Top-Tier Opt-In [exibir modelo/esforço real de top_tier_opt_in, nunca só "Opt-in"] | Failover`), e (c) Confirmação Tripla (1. Backlog · 2. Modelos · 3. Skills & MCPs). Só inicie após o OK do usuário.
    - `[GRILL-ME]` / `[CONSELHO]` apenas sob demanda; Fast-Track apenas para 1 micro-ajuste isolado de 1 linha fora de sprint.
 2. MEMÓRIA ISOLADA (`ai-memory`): inicialize e consulte apenas para a raiz deste repositório.
 3. DOCUMENTAÇÃO VIVA: mantenha `docs/spec.md`, `docs/architecture.md` e `docs/adr/` coerentes com o código.
