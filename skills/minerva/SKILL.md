@@ -94,7 +94,7 @@ Detalhes extras em [references/orchestration-protocol.md](references/orchestrati
 - **Modo B — `host != "maestri"` (Orca / Antigravity App / IDE / CLI Standalone):**
   1. **Nunca** execute `maestri recruit` ou `maestri list`.
   2. Despache cada papel aprovado via sub-agentes nativos do host (`invoke_subagent` / `/swarm` no Antigravity App, ou spawn/sub-agentes nativos do Orca/Codex/Claude), definindo o papel e incluindo no prompt: ID da task, branch, `.agents/roles/<papel>.md`, caminhos `~/.minerva/skills/<skill>/SKILL.md`, MCPs aprovados e `ponytail`.
-  3. Monitore os retornos dos sub-agentes e atualize cada card **individualmente** em `.kanban/board.json` (`Em Progresso` → `Revisão` ao concluir implementação; **proibido pular `Revisão`**; só mover para `Concluído` após aprovação do `Reviewer` e `Test & QA`), mantendo **zero auto-codificação** no agente orquestrador.
+  3. Monitore os retornos dos sub-agentes e atualize `.kanban/board.json` **em tempo real a cada retorno individual — nunca espere todos terminarem para atualizar os cards em lote** (`Em Progresso` → `Revisão` assim que cada implementação terminar; **proibido pular `Revisão`**; só mover para `Concluído` após QA, typecheck/build e `Reviewer` aprovarem), mantendo **zero auto-codificação** no agente orquestrador.
 
 ---
 
