@@ -517,8 +517,74 @@ def build_team_recommendations(providers: dict, use_top_tier: bool = False, host
 
     agy_info = providers.get("antigravity", {})
 
-    # No Antigravity App / IDE nativo (fora do Maestri), NAO recomenda Codex CLI nem Claude CLI externos:
-    # usa exclusivamente sub-agentes nativos (`invoke_subagent`) com modelos da propria conta Antigravity.
+    # Em hosts standalone fora do Maestri, recomenda apenas o provedor/sub-agentes nativos do host ativo
+    if host in ("orca-codex", "codex-cli"):
+        codex_models = providers.get("codex", {}).get("models", [])
+        codex_default_id = next((m["id"] for m in codex_models if m.get("isDefault")), "gpt-6-luna")
+        codex_workhorse = f"{codex_default_id} (medium — Tier dia a dia)"
+        codex_top = f"{codex_default_id} (xhigh/max — Top Tier)"
+        executor_label = "Orca / Codex (Sub-agente)" if host == "orca-codex" else "Codex (Sub-agente)"
+        return [
+            {
+                "role": "Front-End Specialist (agent/ui)",
+                "preset": executor_label,
+                "recommended_model": codex_top if use_top_tier else codex_workhorse,
+                "top_tier_opt_in": codex_top,
+                "provider_id": "codex",
+                "failover_presets": [executor_label],
+                "reason": "UI/UX, componentes e acabamento anti-slop via sub-agente Codex",
+            },
+            {
+                "role": "Back-End Specialist (agent/backend)",
+                "preset": executor_label,
+                "recommended_model": codex_top if use_top_tier else codex_workhorse,
+                "top_tier_opt_in": codex_top,
+                "provider_id": "codex",
+                "failover_presets": [executor_label],
+                "reason": "APIs, regras de negocio e banco de dados via sub-agente Codex",
+            },
+            {
+                "role": "Test & QA Specialist (agent/tests)",
+                "preset": executor_label,
+                "recommended_model": codex_workhorse,
+                "top_tier_opt_in": codex_top,
+                "provider_id": "codex",
+                "failover_presets": [executor_label],
+                "reason": "Testes automatizados, lint e validacao de build",
+            },
+            {
+                "role": "Code & Security Reviewer (agent/review)",
+                "preset": executor_label,
+                "recommended_model": codex_top if use_top_tier else codex_workhorse,
+                "top_tier_opt_in": codex_top,
+                "provider_id": "codex",
+                "failover_presets": [executor_label],
+                "reason": "Auditoria critica, seguranca e conformidade com spec",
+            },
+        ]
+
+    if host in ("orca-claude", "claude-cli"):
+        claude_workhorse = "claude-sonnet-4-6 (Tier N-1 abaixo de Opus/Fable)"
+        claude_top = "claude-opus-4-6"
+        executor_label = "Orca / Claude (Sub-agente)" if host == "orca-claude" else "Claude Code (Sub-agente)"
+        return [
+            {
+                "role": r_name,
+                "preset": executor_label,
+                "recommended_model": claude_top if use_top_tier else claude_workhorse,
+                "top_tier_opt_in": claude_top,
+                "provider_id": "claude",
+                "failover_presets": ["claude-haiku-4-5"],
+                "reason": r_hint,
+            }
+            for r_name, r_hint in (
+                ("Front-End Specialist (agent/ui)", "UI/UX, componentes e acabamento anti-slop"),
+                ("Back-End Specialist (agent/backend)", "APIs, regras de negocio e banco de dados"),
+                ("Test & QA Specialist (agent/tests)", "Testes automatizados, lint e build"),
+                ("Code & Security Reviewer (agent/review)", "Auditoria critica e conformidade com spec"),
+            )
+        ]
+
     if host == "antigravity-app":
         tiers = detect_agy_tiers(agy_info)
         return [
@@ -649,6 +715,14 @@ def inspect_all(live_agy: bool = False, use_top_tier: bool = False, host: str = 
         providers = {
             "antigravity": query_agy_cli_direct(home, live_refresh=live_agy),
         }
+    elif effective_host in ("orca-codex", "codex-cli"):
+        providers = {
+            "codex": query_codex_cli_direct(home),
+        }
+    elif effective_host in ("orca-claude", "claude-cli"):
+        providers = {
+            "claude": query_claude_cli_direct(home),
+        }
     else:
         providers = {
             "antigravity": query_agy_cli_direct(home, live_refresh=live_agy),
@@ -669,7 +743,7 @@ def main():
     parser.add_argument("--top-tier", action="store_true", help="Usa o modelo #1 mais top da conta (apenas quando solicitado pelo usuário)")
     parser.add_argument(
         "--host",
-        choices=["auto", "maestri", "antigravity-app", "cli-standalone"],
+        choices=["auto", "maestri", "antigravity-app", "orca-codex", "orca-claude", "codex-cli", "claude-cli", "ide-standalone"],
         default="auto",
         help="Host ativo (auto detecta via .agents/runtime.json do cwd)",
     )

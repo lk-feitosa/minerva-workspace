@@ -31,9 +31,9 @@ Leia `.agents/runtime.json` e responda **coerentemente com o ambiente detectado*
 
 1. **Endereços criados + Host detectado:** `~/.minerva/{vault,skills}`, `<PROJETO>/{.agents,docs,.mcp.json,.kanban/board.json}`, e as **URLs reais retornadas pelo script** (`Painel: <painel_url>` e `Kanban: <kanban_url>` — porta automática isolada por projeto, começando em `:3333`/`:3334` e saltando se outro projeto já estiver rodando).
    - **Se `host != "maestri"`:** informe claramente *"Modo Nativo (`<host_label>` — delegação via sub-agentes / Swarm, sem Maestri)"* e **não** invente `Preset Maestri` nem diga que mexeu em portais do Maestri.
-2. **Alocação Sugerida & Cotas** (de `python ~/.minerva/toolkits/minerva_quotas.py` — ele já lê `.agents/runtime.json` e filtra provedores pelo host):
-   - **Se `host == "maestri"`:** tabela `Papel | Preset Maestri | Modelo Tier N-1 | Failover` + pergunta **Modo de Sessões (`ephemeral` vs `persistent`)** e **Primeira demanda**.
-   - **Se `host != "maestri"` (`antigravity-app`):** tabela `Papel | Modo Nativo (invoke_subagent / Swarm) | Modelo Tier N-1` usando **exclusivamente** os modelos nativos do Antigravity retornados por `minerva_quotas.py` (**nunca** liste `Codex` / `gpt-6-luna` nem `Preset Maestri`) + pergunta apenas **Qual é a primeira demanda?**.
+2. **Alocação Sugerida & Cotas** (de `python ~/.minerva/toolkits/minerva_quotas.py` — ele já lê `.agents/runtime.json` e filtra provedores pelo host real):
+   - **Ramo 1 (`host == "maestri"`):** tabela `Papel | Preset Maestri | Modelo Tier N-1 | Failover` + pergunta **Modo de Sessões (`ephemeral` vs `persistent`)** e **Primeira demanda**.
+   - **Ramo 2 (`host != "maestri"` — `orca-codex`, `orca-claude`, `antigravity-app`, `codex-cli`, `claude-cli`, `ide-standalone`):** tabela `Papel | Sub-agente Nativo do Host | Modelo Tier N-1` usando **exclusivamente** os modelos do host real retornados por `minerva_quotas.py` (no **Orca/Codex**, só modelos Codex; no **Antigravity App**, só modelos Antigravity; no **Claude CLI**, só modelos Claude — nunca misturar nem citar `Preset Maestri`) + pergunta apenas **Qual é a primeira demanda?**.
 
 ---
 
@@ -89,9 +89,9 @@ Detalhes extras em [references/orchestration-protocol.md](references/orchestrati
   2. `maestri recruit "<Papel>" --preset "<Preset-Aprovado>"` para ausentes (`cwd` em `<PROJECT_DIR>`; se `ephemeral`, aplicar `ephemeral_recruit_commands` no Claude/Codex e nunca `dismiss+recruit` à toa no `agy`).
   3. Handshake (`maestri check "<Papel>"` + `maestri ask "<Papel>" --raw "\n"` se houver prompt) → `maestri ask "<Papel>"` com ID, branch, `.agents/roles/<papel>.md`, caminhos `~/.minerva/skills/<skill>/SKILL.md`, MCPs e `ponytail`.
   4. Failover automático (`maestri recruit --replace "<Papel>" --preset "<Outra-IA>"`) se falhar; monitore via `maestri check`.
-- **Modo B — `host != "maestri"` (Antigravity App / IDE / CLI Standalone):**
+- **Modo B — `host != "maestri"` (Orca / Antigravity App / IDE / CLI Standalone):**
   1. **Nunca** execute `maestri recruit` ou `maestri list`.
-  2. Despache cada papel aprovado via **`invoke_subagent`** (definindo `Role`, `Model` compatível com Tier N-1 e incluindo no prompt: ID da task, branch, `.agents/roles/<papel>.md`, caminhos `~/.minerva/skills/<skill>/SKILL.md`, MCPs aprovados e `ponytail`) — ou `/swarm` se explicitamente solicitado.
+  2. Despache cada papel aprovado via sub-agentes nativos do host (`invoke_subagent` / `/swarm` no Antigravity App, ou spawn/sub-agentes nativos do Orca/Codex/Claude), definindo o papel e incluindo no prompt: ID da task, branch, `.agents/roles/<papel>.md`, caminhos `~/.minerva/skills/<skill>/SKILL.md`, MCPs aprovados e `ponytail`.
   3. Monitore os retornos dos sub-agentes, atualize `.kanban/board.json` (`Revisão` → `Concluído`) e mantenha a regra de **zero auto-codificação** no agente orquestrador.
 
 ---

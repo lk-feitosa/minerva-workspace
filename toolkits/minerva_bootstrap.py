@@ -42,16 +42,18 @@ def _same_path(a: str | Path | None, b: str | Path | None) -> bool:
 
 
 def _read_saved_project_ports(project_dir: Path) -> tuple[int | None, int | None]:
-    ports_file = project_dir / ".maestri" / "ports.json"
-    if not ports_file.is_file():
-        return None, None
-    try:
-        doc = json.loads(ports_file.read_text(encoding="utf-8-sig", errors="ignore"))
-        p_painel = int(doc.get("painel_porta") or 0) or None
-        p_kanban = int(doc.get("kanban_porta") or (doc.get("kanban") or {}).get("porta") or 0) or None
-        return p_painel, p_kanban
-    except Exception:
-        return None, None
+    for ports_file in (project_dir / ".agents" / "ports.json", project_dir / ".maestri" / "ports.json"):
+        if not ports_file.is_file():
+            continue
+        try:
+            doc = json.loads(ports_file.read_text(encoding="utf-8-sig", errors="ignore"))
+            p_painel = int(doc.get("painel_porta") or 0) or None
+            p_kanban = int(doc.get("kanban_porta") or (doc.get("kanban") or {}).get("porta") or 0) or None
+            if p_painel or p_kanban:
+                return p_painel, p_kanban
+        except Exception:
+            continue
+    return None, None
 
 
 def find_project_service_port(
@@ -157,9 +159,13 @@ def merge_mcp_json(project_dir: Path, template_mcp: Path) -> str:
     return "já configurado"
 
 
-def ensure_rtk_hook(project_dir: Path) -> str:
+def ensure_rtk_hook(project_dir: Path, runtime_info: dict | None = None) -> str:
     if not shutil.which("rtk"):
         return "rtk ausente no PATH (opcional)"
+    host = (runtime_info or {}).get("host", "maestri")
+    claude_dir_exists = (project_dir / ".claude").is_dir()
+    if host not in ("maestri", "claude-cli", "orca-claude") and not claude_dir_exists:
+        return f"nao aplicavel no host {host} (sem .claude/)"
     settings_path = project_dir / ".claude" / "settings.local.json"
     hook_cmd = "rtk hook claude"
     data = {}
@@ -341,14 +347,29 @@ def detect_runtime_host(project_dir: Path) -> dict:
             "workspace_id": matched_workspace_id or ws_id_env,
         }
 
-    # Fora do Maestri: Antigravity App, Cursor, VS Code, Claude Code CLI, Codex CLI ou terminal puro
-    if any(k.startswith("ANTIGRAVITY") or k.startswith("GEMINI_") for k in os.environ) or (
-        Path.home() / ".gemini" / "antigravity"
-    ).exists():
+    # Fora do Maestri: detecta pelo ambiente real do processo (NUNCA por pasta fixa ~/.gemini/antigravity)
+    env_joined = " ".join(f"{k}={v}" for k, v in os.environ.items()).lower()
+    codex_home_env = (os.environ.get("CODEX_HOME") or "").lower()
+    claude_cfg_env = (os.environ.get("CLAUDE_CONFIG_DIR") or "").lower()
+
+    if "orca" in codex_home_env or any(k.startswith("ORCA_") for k in os.environ) or ("\\orca\\" in env_joined or "/orca/" in env_joined):
+        if "claude" in claude_cfg_env or os.environ.get("CLAUDECODE"):
+            host_id = "orca-claude"
+            host_label = "Orca / Claude (Sub-agentes Nativos)"
+        else:
+            host_id = "orca-codex"
+            host_label = "Orca / Codex (Sub-agentes Nativos)"
+    elif any(k.startswith("ANTIGRAVITY") or k.startswith("GEMINI_CLI") for k in os.environ):
         host_id = "antigravity-app"
         host_label = "Antigravity App / IDE (Sub-agentes Nativos)"
+    elif os.environ.get("CLAUDECODE") or any(k.startswith("CLAUDE_CODE") for k in os.environ):
+        host_id = "claude-cli"
+        host_label = "Claude Code CLI / IDE (Sub-agentes Nativos)"
+    elif os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_CI") or codex_home_env:
+        host_id = "codex-cli"
+        host_label = "Codex CLI / App (Sub-agentes Nativos)"
     else:
-        host_id = "cli-standalone"
+        host_id = "ide-standalone"
         host_label = "IDE / Terminal CLI Standalone (Sub-agentes Nativos)"
 
     return {
@@ -1117,7 +1138,7 @@ def main():
         "created_files": [],
         "preserved_files": [],
         "mcp_json": merge_mcp_json(project_dir, templates_dir / ".mcp.json"),
-        "rtk_hook": ensure_rtk_hook(project_dir),
+        "rtk_hook": ensure_rtk_hook(project_dir, runtime_info),
         "session_mode": configure_session_mode(project_dir, args.session_mode),
         "agent_sort": "skipped",
         "services": {},
