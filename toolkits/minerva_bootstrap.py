@@ -1121,6 +1121,7 @@ def main():
     )
     parser.add_argument("--clean", "--uninstall", action="store_true", dest="clean", help="Remove artefatos da Minerva deste projeto (/minerva-clean)")
     parser.add_argument("--purge-docs", action="store_true", help="Com --clean, remove também docs/spec.md e docs/architecture.md mesmo editados")
+    parser.add_argument("--lite", "--no-services", action="store_true", dest="lite", help="Modo enxuto: ativa governança, ponytail, ai-memory e skills.json sem subir Painel/Kanban nem consultar cotas")
     parser.add_argument("--force", action="store_true", help="Sobrescreve arquivos de template existentes")
     parser.add_argument("--json", action="store_true", help="Saída em JSON")
     args = parser.parse_args()
@@ -1210,24 +1211,35 @@ def main():
         except Exception as e:
             report["agent_sort"] = f"erro ({e})"
 
-    report["services"] = ensure_services_and_portals(minerva_home, project_dir, runtime_info)
+    if args.lite:
+        report["services"] = {
+            "painel_3333": "pulado (--lite)",
+            "kanban_3334": "pulado (--lite)",
+            "painel_port": None,
+            "kanban_port": None,
+            "painel_url": None,
+            "kanban_url": None,
+            "maestri_portals": "pulado (--lite)",
+        }
+    else:
+        report["services"] = ensure_services_and_portals(minerva_home, project_dir, runtime_info)
 
-    # Inspeciona contas, cotas e sugestão Anti-Monocultura adaptada ao host ativo
-    quotas_script = minerva_home / "toolkits" / "minerva_quotas.py"
-    if quotas_script.exists():
-        try:
-            q_out = subprocess.run(
-                [sys.executable or "python", str(quotas_script), "--host", runtime_info["host"], "--json"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=8,
-                check=False,
-            )
-            if q_out.returncode == 0 and q_out.stdout.strip():
-                report["quotas"] = json.loads(q_out.stdout)
-        except Exception:
-            pass
+        # Inspeciona contas, cotas e sugestão Anti-Monocultura adaptada ao host ativo
+        quotas_script = minerva_home / "toolkits" / "minerva_quotas.py"
+        if quotas_script.exists():
+            try:
+                q_out = subprocess.run(
+                    [sys.executable or "python", str(quotas_script), "--host", runtime_info["host"], "--json"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=8,
+                    check=False,
+                )
+                if q_out.returncode == 0 and q_out.stdout.strip():
+                    report["quotas"] = json.loads(q_out.stdout)
+            except Exception:
+                pass
 
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
