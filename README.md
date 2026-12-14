@@ -10,7 +10,6 @@
 
 [![Platform: Windows | Linux | macOS](https://img.shields.io/badge/platform-Windows%20|%20Linux%20|%20macOS-informational.svg?style=flat-square)](#-instalação-no-pc-1x-por-máquina)
 [![skills.sh](https://skills.sh/b/lk-feitosa/minerva-workspace)](https://skills.sh/lk-feitosa/minerva-workspace)
-[![Obsidian Ready](https://img.shields.io/badge/obsidian-vault%20PT--BR-purple.svg?style=flat-square)](vault/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 
 </div>
@@ -59,16 +58,6 @@ Ao instalar pelo `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y
 ├── skills-manifest.json               <-- Lista única oficial de skills (sem divisão core/full)
 ├── mcp_config.json                    <-- Servidores MCP globais (ai-memory, rea, agent-desktop)
 ├── toolkits/                          <-- minerva_bootstrap.py, minerva_quotas.py, agent_sort.py & statusline
-├── vault/                             <-- Cofre direto do Obsidian (100% PT-BR)
-│   ├── _Hub de Skills & MCPs.md
-│   ├── _Arquitetura e Documentação do Ecossistema.md
-│   ├── _Guia de Replicação em Novo PC.md
-│   ├── Workspace/                     <-- Orquestração Minerva, Conselho & Team CODES
-│   ├── Skills/                        <-- Notas resumidas PT-BR + 7 Hubs de Categoria
-│   ├── MCP/                           <-- Manuais (ai-memory, rea, agent-desktop, context-mode)
-│   ├── MODS/                          <-- vibe-coding-toolkit & ai-statusline
-│   └── Frameworks/                    <-- Bibliotecas de agentes (alethe, claude-cookbooks, etc.)
-│
 ├── setup.bat                          <-- Instalador Windows (CMD)
 ├── setup.ps1                          <-- Instalador Windows (PowerShell)
 └── setup.sh                           <-- Instalador Linux & macOS
@@ -135,18 +124,11 @@ Sempre que abrir um projeto novo ou existente:
 
 ---
 
-## Cofre do Obsidian & Mapa de Endereços
-
-1. Abra o **Obsidian** e clique em **"Open folder as vault"** (*Abrir pasta como cofre*).
-2. Selecione o caminho: **`~/.minerva/vault`** (no Windows: **`%USERPROFILE%\.minerva\vault`**, ex.: `C:\Users\SeuUsuario\.minerva\vault`).
-3. Comece por **`_Hub de Skills & MCPs.md`** e **`Workspace/Orquestração de Projetos - Minerva & Conselho.md`**.
-
-### Mapa Completo de Endereços, Pastas & Portas (Onde Tudo Fica Salvo)
+## Mapa Completo de Endereços, Pastas & Portas (Onde Tudo Fica Salvo)
 
 | Item | Caminho / Endereço Local | Escopo |
 | :--- | :--- | :--- |
 | **Raiz Única da Minerva** | `~/.minerva` (`%USERPROFILE%\.minerva`) | Global (PC) |
-| **Cofre do Obsidian (Vault PT-BR)** | **`~/.minerva/vault`** (`%USERPROFILE%\.minerva\vault`) | Global (PC) |
 | **Skills Centralizadas** | `~/.minerva/skills` *(conectada via junction a `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` e `~/.agents/skills`)* | Global (PC) |
 | **MCPs Globais** | `~/.minerva/mcp_config.json` *(mesclado em `~/.gemini/mcp_config.json` e `~/.claude.json`)* | Global (PC) |
 | **Painel de Agentes (Web / Portal)** | `http://localhost:3333` *(código em `~/.minerva/tools/painel-agents`)* | Servidor Local |

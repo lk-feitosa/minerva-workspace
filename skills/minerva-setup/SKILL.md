@@ -50,7 +50,6 @@ Ao concluir, apresente ao usuário a tabela exata de **onde cada item ficou salv
 | Item Configurado | Endereço / Caminho Salvo no PC |
 | :--- | :--- |
 | **Raiz Global Única da Minerva** | `~/.minerva` (`%USERPROFILE%\.minerva`) |
-| **Cofre do Obsidian (Abrir como Vault)** | `~/.minerva/vault` (`%USERPROFILE%\.minerva\vault`) |
 | **Skills Centralizadas (Junction para todos os CLIs)** | `~/.minerva/skills` (`%USERPROFILE%\.minerva\skills`) |
 | **MCPs Globais Sincronizados** | `~/.minerva/mcp_config.json` → `~/.gemini/mcp_config.json` & `~/.claude.json` |
 | **Painel de Agentes (`:3333`)** | `~/.minerva/tools/painel-agents` → `http://localhost:3333` |
