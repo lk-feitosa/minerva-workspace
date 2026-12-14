@@ -1250,7 +1250,7 @@ def main():
     print(f"  MINERVA WORKSPACE BOOTSTRAP: {project_dir.name}")
     print("=======================================================")
     print(f"  [0] Host Runtime     : {runtime_info['host_label']} (.agents/runtime.json)")
-    print(f"  [1] Cofre do Obsidian: {minerva_home / 'vault'}")
+    print(f"  [1] Skills Globais   : {minerva_home / 'skills'}")
     print(f"  [2] .gitignore       : {report['gitignore']} ({project_dir / '.gitignore'})")
     print(f"  [3] Governanca & Docs: {project_dir / '.agents'} | {project_dir / 'docs'}")
     print(f"  [4] Arquivos criados : {len(report['created_files'])} ({', '.join(report['created_files']) if report['created_files'] else 'nenhum novo'})")

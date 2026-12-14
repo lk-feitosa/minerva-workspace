@@ -485,7 +485,7 @@ def main():
         for sk, info in plan["daily_skills"].items():
             print(f"   - {sk}: {info['reason']}")
             
-        print(f"\n📚 LIBRARY ({plan['library_count']} skills indexadas no Obsidian para busca on-demand)")
+        print(f"\n📚 LIBRARY ({plan['library_count']} skills no catálogo ~/.minerva/skills para busca on-demand)")
         print("========================================================\n")
         
     # Salva no .agents/skills.json caso requisitado ou por padrao se existir .agents
