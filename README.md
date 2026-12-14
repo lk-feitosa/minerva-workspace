@@ -36,7 +36,8 @@ Ao instalar pelo `skills.sh` (`npx skills add lk-feitosa/minerva-workspace -g -y
 | Comando | Onde Usar | Função |
 | :--- | :--- | :--- |
 | **`/minerva-setup`** | **1x no PC** (Qualquer terminal) | Clona/atualiza `~/.minerva`, migra skills e MCPs antigos sem duplicar, cria junctions nos CLIs e baixa todo o catálogo + `painel-agents` e `kanban-agents`. |
-| **`/minerva`** | **No Workspace de cada Projeto** | Detecta o host (`Maestri` ou `Antigravity App / IDE / CLI`), roda `minerva_bootstrap.py` e ativa orquestração com economia de tokens, Conselho/Grill-Me e sub-agentes / Team CODES. |
+| **`/minerva`** | **No Workspace de cada Projeto** | Detecta o host (`Maestri` ou `Antigravity App / IDE / CLI`), roda `minerva_bootstrap.py` e ativa orquestração com economia de tokens (`ponytail`, `ai-memory`, `context-mode`), Gate Triplo e sub-agentes / Team CODES. |
+| **`/minerva --lite`** | **No Workspace (Modo Rápido)** | Ativa governança enxuta (`MINERVA.md`, `roles/`, `ponytail`, `ai-memory`, `context-mode`, `.kanban/board.json`) em `< 1s`, sem subir Painel/Kanban nem consultar cotas. |
 | **`/minerva-clean`** | **No Workspace do Projeto** | Remove de forma cirúrgica os artefatos da Minerva do projeto (`--clean` / `/minervaend`), preservando código e `docs/` autorais. |
 | **`/painel-agents`** | Projeto / Global | Abre, consulta cotas ou faz auto-heal do **Painel de Agentes** (`http://127.0.0.1:3333`). |
 | **`/kanban-agents`** | Projeto | Abre ou gerencia o **Kanban Minimalista** do projeto (`http://127.0.0.1:3334` / `.kanban/board.json`). |
