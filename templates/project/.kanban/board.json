@@ -13,14 +13,14 @@
       "id": "card-01",
       "colunaId": "col-concluido",
       "titulo": "Bootstrap inicial do workspace (/minerva)",
-      "descricao": "Blindagem Git, governança .agents/, docs/, ai-memory, Painel (:3333) e Kanban (:3334).",
+      "descricao": "Blindagem Git, governança .agents/, docs/, ponytail, ai-memory, context-mode e Kanban em .kanban/board.json (Painel :3333 e Kanban web :3334 são opt-in via /minerva --full).",
       "prioridade": "media",
       "agente": "Minerva",
       "etiquetas": ["setup", "minerva"],
       "checklist": [
         { "id": "chk-1", "texto": "Blindar .gitignore e criar .agents/", "concluido": true },
         { "id": "chk-2", "texto": "Criar docs/ inicial e .kanban/board.json", "concluido": true },
-        { "id": "chk-3", "texto": "Conectar ai-memory, Painel (:3333) e Kanban (:3334)", "concluido": true }
+        { "id": "chk-3", "texto": "Conectar ponytail, ai-memory, context-mode e skills.json (Painel/Kanban web via --full)", "concluido": true }
       ]
     },
     {

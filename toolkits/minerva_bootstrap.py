@@ -2,15 +2,19 @@
 # -*- coding: utf-8 -*-
 """
 minerva_bootstrap.py - Bootstrap determinístico de 1 comando para o /minerva em qualquer projeto.
-Executa em < 2s:
+Modo padrão (governança enxuta, rápido, sem serviços):
   1. Blindagem de .gitignore (mescla sem duplicar)
-  2. Estrutura .agents/ (AGENTS.md, MINERVA.md, roles/) e AGENTS.md na raiz
+  2. Estrutura .agents/ (AGENTS.md, MINERVA.md, roles/) e AGENTS.md na raiz (preserva existentes; --force re-sincroniza so .agents/ e AGENTS.md, nunca docs/ ou .kanban/board.json)
   3. Estrutura docs/ (spec.md, architecture.md, adr/)
   4. Mescla sem duplicar .mcp.json (context-mode + ai-memory) e hook local do rtk (.claude/settings.local.json)
   5. Cria .kanban/board.json (5 colunas padrão)
-  6. Gera .agents/skills.json (DAILY vs LIBRARY via agent_sort.py)
-  7. Faz Auto-Heal das portas 3333 (Painel) e 3334 (Kanban) + Portais no Maestri (se disponível)
+  6. Gera .agents/skills.json (DAILY vs LIBRARY via agent_sort.py) somente quando ausente/desatualizado
+  7. Grava o host e o modo em .agents/runtime.json (mode: governance|full)
+Modo --full (opt-in):
+  8. Sobe/recupera Painel :3333 e Kanban :3334 + Portais no Maestri (se disponível) e consulta cotas
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -21,7 +25,25 @@ import socket
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
+
+
+def _ensure_utf8_stdio():
+    """Evita UnicodeEncodeError em consoles Windows (cp1252) ao imprimir emojis/acentos."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _utf8_subprocess_env() -> dict:
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
 
 
 def is_port_open(port: int, host: str = "127.0.0.1") -> bool:
@@ -89,6 +111,23 @@ def find_project_service_port(
     return None
 
 
+def _running_project_services(project_dir: Path) -> dict:
+    """Detecta Painel/Kanban ja em execucao para este projeto (sem altera-los)."""
+    saved_painel, saved_kanban = _read_saved_project_ports(project_dir)
+    running: dict = {}
+    for label, svc, default_port, saved_port in (
+        ("painel", "painel-agents", 3333, saved_painel),
+        ("kanban", "kanban-agents", 3334, saved_kanban),
+    ):
+        candidates = [p for p in (saved_port, default_port) if isinstance(p, int) and p > 0]
+        if not any(is_port_open(p) for p in candidates):
+            continue
+        port = find_project_service_port(project_dir, svc, default_port, saved_port)
+        if port:
+            running[label] = {"port": port, "url": f"http://localhost:{port}"}
+    return running
+
+
 def merge_gitignore(project_dir: Path, template_gitignore: Path) -> str:
     target = project_dir / ".gitignore"
     if not template_gitignore.exists():
@@ -102,6 +141,17 @@ def merge_gitignore(project_dir: Path, template_gitignore: Path) -> str:
         return "criado"
 
     existing_text = target.read_text(encoding="utf-8", errors="ignore")
+    # Migração: versões antigas do template ignoravam .kanban/ inteiro; agora o board é versionado.
+    migrated = False
+    if any(
+        marker in existing_text
+        for marker in ("# --- Minerva Governance & Local AI Runtime ---", "# --- Minerva Workspace Shield ---")
+    ):
+        orig_lines = existing_text.splitlines()
+        kept = [line for line in orig_lines if line.strip() != ".kanban/"]
+        if len(kept) != len(orig_lines):
+            existing_text = "\n".join(kept).rstrip() + "\n"
+            migrated = True
     existing_set = {
         l.strip()
         for l in existing_text.splitlines()
@@ -112,11 +162,18 @@ def merge_gitignore(project_dir: Path, template_gitignore: Path) -> str:
         for l in tpl_lines
         if l.strip() and not l.strip().startswith("#") and l.strip() not in existing_set
     ]
-    if not missing:
+    if not missing and not migrated:
         return "já blindado"
 
-    block = "\n# --- Minerva Workspace Shield ---\n" + "\n".join(missing) + "\n"
-    target.write_text(existing_text.rstrip() + "\n" + block, encoding="utf-8")
+    new_text = existing_text.rstrip()
+    if missing:
+        block = "\n# --- Minerva Workspace Shield ---\n" + "\n".join(missing) + "\n"
+        new_text = new_text + "\n" + block if new_text else block.lstrip("\n")
+    target.write_text(new_text.rstrip() + "\n", encoding="utf-8")
+    if migrated and missing:
+        return f"migrado (.kanban versionado, +{len(missing)} regras)"
+    if migrated:
+        return "migrado (.kanban versionado)"
     return f"mesclado (+{len(missing)} regras)"
 
 
@@ -381,7 +438,13 @@ def detect_runtime_host(project_dir: Path) -> dict:
     }
 
 
-def write_runtime_manifest(project_dir: Path, runtime_info: dict) -> str:
+def write_runtime_manifest(
+    project_dir: Path,
+    runtime_info: dict,
+    mode: str = "governance",
+    services_running: dict | None = None,
+    last_run_mode: str | None = None,
+) -> str:
     target = project_dir / ".agents" / "runtime.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -390,9 +453,56 @@ def write_runtime_manifest(project_dir: Path, runtime_info: dict) -> str:
         "orchestrator_mode": runtime_info["orchestrator_mode"],
         "maestri_detected": runtime_info["maestri_detected"],
         "project_dir": str(project_dir.resolve()),
+        "mode": mode,
     }
+    if last_run_mode and last_run_mode != mode:
+        payload["last_run_mode"] = last_run_mode
+    if services_running:
+        payload["services_running"] = services_running
     target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return f"{runtime_info['host']} ({runtime_info['orchestrator_mode']})"
+    return f"{runtime_info['host']} ({runtime_info['orchestrator_mode']}, mode={mode})"
+
+
+_STACK_MANIFEST_NAMES = (
+    "package.json", "pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml",
+    "pom.xml", "build.gradle", "build.gradle.kts", "composer.json", "Gemfile",
+    "Dockerfile", "docker-compose.yml", "compose.yaml", "pubspec.yaml",
+    "tsconfig.json", ".csproj",
+)
+
+
+def _skills_index_needs_refresh(minerva_home: Path, project_dir: Path) -> bool:
+    """Regenera .agents/skills.json se ausente/invalido ou mais antigo que codigo, catalogo ou stack do projeto."""
+    skills_json = project_dir / ".agents" / "skills.json"
+    if not skills_json.exists():
+        return True
+    try:
+        idx_mtime = skills_json.stat().st_mtime
+        json.loads(skills_json.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return True
+    for ref in (
+        minerva_home / "toolkits" / "agent_sort.py",
+        minerva_home / "skills-manifest.json",
+        minerva_home / "skills",
+    ):
+        try:
+            if ref.exists() and ref.stat().st_mtime > idx_mtime:
+                return True
+        except Exception:
+            continue
+    # Mudanca de stack no projeto (novo package.json/pyproject/go.mod etc.) invalida o indice.
+    try:
+        for entry in project_dir.iterdir():
+            if not entry.is_file():
+                continue
+            name = entry.name
+            if name in _STACK_MANIFEST_NAMES or name.endswith(".csproj") or name.startswith("next.config"):
+                if entry.stat().st_mtime > idx_mtime:
+                    return True
+    except Exception:
+        pass
+    return False
 
 
 def _discover_existing_maestri_portals(
@@ -1104,7 +1214,341 @@ def clean_project_minerva(project_dir: Path, templates_dir: Path, purge_docs: bo
     return report
 
 
+def _git_run(project_dir: Path, args: list[str], timeout: int = 20) -> tuple[int, str, str]:
+    """Executa git de forma determinística (sem shell) e retorna (rc, stdout, stderr)."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(project_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
+    except FileNotFoundError:
+        return 127, "", "git nao encontrado no PATH"
+    except Exception as exc:
+        return 1, "", str(exc)
+
+
+def _git_is_repo(project_dir: Path) -> bool:
+    rc, out, _ = _git_run(project_dir, ["rev-parse", "--is-inside-work-tree"])
+    return rc == 0 and out.strip().lower() == "true"
+
+
+def _git_has_head(project_dir: Path) -> bool:
+    rc, _, _ = _git_run(project_dir, ["rev-parse", "--verify", "--quiet", "HEAD"])
+    return rc == 0
+
+
+def _git_branch_exists(project_dir: Path, name: str) -> bool:
+    rc, _, _ = _git_run(project_dir, ["show-ref", "--verify", "--quiet", f"refs/heads/{name}"])
+    return rc == 0
+
+
+def _git_current_branch(project_dir: Path) -> str:
+    rc, out, _ = _git_run(project_dir, ["rev-parse", "--abbrev-ref", "HEAD"])
+    return out.strip() if rc == 0 else ""
+
+
+def _git_is_dirty(project_dir: Path) -> bool:
+    rc, out, _ = _git_run(project_dir, ["status", "--porcelain"])
+    return rc == 0 and bool(out.strip())
+
+
+GOVERNANCE_PATHS = (".agents", ".kanban", "docs", "AGENTS.md", ".mcp.json", ".gitignore")
+
+
+def _git_status_entries(project_dir: Path) -> list[str]:
+    """Lista caminhos alterados/untracked (uma entrada por linha do git status --porcelain)."""
+    rc, out, _ = _git_run(project_dir, ["status", "--porcelain"])
+    if rc != 0 or not out:
+        return []
+    entries = []
+    for line in out.splitlines():
+        if len(line) < 4:
+            continue
+        path = line[3:].strip()
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        entries.append(path.strip('"').replace("\\", "/"))
+    return entries
+
+
+def _is_governance_path(path: str) -> bool:
+    return (
+        path in {"AGENTS.md", ".mcp.json", ".gitignore"}
+        or path.startswith(".agents/")
+        or path.startswith(".kanban/")
+        or path.startswith("docs/")
+    )
+
+
+def _commit_pending_governance(project_dir: Path, message: str) -> dict:
+    """Commita apenas arquivos de governança pendentes; recusa se houver código/dados sujos."""
+    specs = [p for p in GOVERNANCE_PATHS if (project_dir / p).exists()]
+    entries = _git_status_entries(project_dir)
+    gov = [e for e in entries if _is_governance_path(e)]
+    other = [e for e in entries if not _is_governance_path(e)]
+    result = {"committed": False, "governance": gov, "other_dirty": other, "message": ""}
+
+    if other:
+        result["message"] = (
+            "Ha alteracoes fora da governanca pendentes; faca commit ou stash antes de iniciar a feature: "
+            + ", ".join(other[:5])
+        )
+        return result
+    if not gov:
+        return result
+    if not specs:
+        result["message"] = "Nada de governanca para versionar."
+        return result
+
+    add_rc, _, add_err = _git_run(project_dir, ["add", "--", *specs])
+    if add_rc != 0:
+        result["message"] = f"Falha ao preparar governanca para commit: {add_err}"
+        return result
+    commit_rc, _, commit_err = _git_run(project_dir, ["commit", "-m", message, "--", *specs])
+    if commit_rc != 0:
+        result["message"] = f"Falha ao commitar governanca: {commit_err}"
+        return result
+    result["committed"] = True
+    result["message"] = f"Governanca pendente commitada ({len(gov)} caminho(s)): {message}"
+    return result
+
+
+def _slugify_branch(raw: str) -> tuple[str, str]:
+    """Normaliza 'feature/Login Responsável' -> ('feature', 'login-responsavel')."""
+    text = (raw or "").strip().lower()
+    prefix = "feature"
+    if "/" in text:
+        head, rest = text.split("/", 1)
+        if head in {"feature", "fix", "refactor", "docs"}:
+            prefix, text = head, rest
+    ascii_text = unicodedata.normalize("NFKD", text)
+    ascii_text = "".join(ch for ch in ascii_text if not unicodedata.combining(ch))
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    return prefix, slug
+
+
+def git_start_feature(project_dir: Path, raw_slug: str) -> dict:
+    """Cria/entra em <prefixo>/<slug> a partir de test (criando test a partir de main/master se faltar)."""
+    result = {
+        "action": "start-feature",
+        "ok": False,
+        "branch": None,
+        "base": None,
+        "created_test": False,
+        "git_initialized": False,
+        "governance_commit": None,
+        "message": "",
+    }
+    prefix, slug = _slugify_branch(raw_slug)
+    if not slug:
+        result["message"] = "Slug invalido. Ex.: --start-feature 'login-responsivo' ou 'fix/erro-checkout'."
+        return result
+    branch = f"{prefix}/{slug}"
+    result["branch"] = branch
+
+    # Projeto novo sem git: inicializa main automaticamente (o comando já é explicitamente de fluxo git).
+    if not _git_is_repo(project_dir):
+        rc, _, err = _git_run(project_dir, ["init", "-b", "main"])
+        if rc != 0:
+            rc2, _, err2 = _git_run(project_dir, ["init"])
+            if rc2 != 0:
+                result["message"] = f"Falha ao inicializar git: {err2 or err}"
+                return result
+            _git_run(project_dir, ["symbolic-ref", "HEAD", "refs/heads/main"])
+        result["git_initialized"] = True
+
+    current = _git_current_branch(project_dir)
+
+    if _git_branch_exists(project_dir, branch):
+        if current != branch:
+            rc, _, err = _git_run(project_dir, ["checkout", branch])
+            if rc != 0:
+                result["message"] = f"Branch {branch} ja existe, mas nao foi possivel entrar nela: {err}"
+                return result
+        result["ok"] = True
+        result["base"] = "test"
+        result["message"] = f"Branch {branch} ja existia e esta ativa."
+        return result
+
+    # Repositorio sem commits: cria a baseline de governanca na main antes de ramificar.
+    if not _git_has_head(project_dir):
+        gov = _commit_pending_governance(project_dir, "chore(minerva): bootstrap do workspace")
+        if gov["committed"]:
+            result["governance_commit"] = gov["message"]
+        if gov["other_dirty"]:
+            result["message"] = gov["message"]
+            return result
+        if not _git_has_head(project_dir):
+            entries = _git_status_entries(project_dir)
+            if entries:
+                result["message"] = (
+                    "Repositorio sem commits e com arquivos nao versionados fora da governanca; "
+                    "faca o commit inicial antes de --start-feature."
+                )
+                return result
+            rc, _, err = _git_run(project_dir, ["commit", "--allow-empty", "-m", "chore: initial commit"])
+            if rc != 0:
+                result["message"] = f"Falha ao criar commit inicial: {err}"
+                return result
+
+    # Garante a branch de homologacao test a partir de main/master (ou branch atual).
+    created_test = False
+    if not _git_branch_exists(project_dir, "test"):
+        base_branch = "main" if _git_branch_exists(project_dir, "main") else (
+            "master" if _git_branch_exists(project_dir, "master") else (current or "HEAD")
+        )
+        rc, _, err = _git_run(project_dir, ["branch", "test", base_branch])
+        if rc != 0:
+            result["message"] = f"Falha ao criar branch test a partir de {base_branch}: {err}"
+            return result
+        created_test = True
+    result["created_test"] = created_test
+
+    if _git_current_branch(project_dir) != "test":
+        rc, _, err = _git_run(project_dir, ["checkout", "test"])
+        if rc != 0:
+            result["message"] = f"Nao foi possivel entrar na branch test (ha alteracoes sem commit?): {err}"
+            return result
+
+    # Commita na test qualquer governanca pendente (spec/board/roles atualizados no Gate ou no bootstrap).
+    gov = _commit_pending_governance(project_dir, "chore(minerva): governanca da demanda")
+    if gov["committed"]:
+        result["governance_commit"] = gov["message"]
+    if gov["other_dirty"]:
+        result["message"] = gov["message"]
+        return result
+
+    rc, _, err = _git_run(project_dir, ["checkout", "-b", branch, "test"])
+    if rc != 0:
+        result["message"] = f"Falha ao criar {branch} a partir de test: {err}"
+        return result
+
+    result["ok"] = True
+    result["base"] = "test"
+    extras = []
+    if result["git_initialized"]:
+        extras.append("git init -b main")
+    if created_test:
+        extras.append("test criado a partir de main/master")
+    if result["governance_commit"]:
+        extras.append(result["governance_commit"])
+    extra = f" ({'; '.join(extras)})" if extras else ""
+    result["message"] = f"Branch {branch} criada a partir de test{extra}."
+    return result
+
+
+def git_merge_to_test(project_dir: Path, raw_branch: str | None) -> dict:
+    """Faz merge --no-ff de uma branch de demanda (feature/fix/refactor/docs) em test."""
+    result = {"action": "merge-to-test", "ok": False, "branch": None, "target": "test", "message": ""}
+    if not _git_is_repo(project_dir):
+        result["message"] = "Diretorio nao e um repositorio git."
+        return result
+    if not _git_has_head(project_dir):
+        result["message"] = "Repositorio sem commits: faca o commit da demanda na branch feature antes do merge em test."
+        return result
+    if _git_is_dirty(project_dir):
+        result["message"] = "Working tree sujo: faca commit ou stash antes de mergear em test."
+        return result
+
+    current = _git_current_branch(project_dir)
+    branch = current if raw_branch in (None, "", "__current__") else raw_branch.strip()
+    if not branch or branch in {"test", "main", "master"}:
+        result["message"] = "Informe a branch de demanda (feature/<slug>, fix/<slug>, ...) ou esteja nela para mergear em test."
+        return result
+    if not _git_branch_exists(project_dir, branch):
+        result["message"] = f"Branch '{branch}' nao encontrada localmente."
+        return result
+    result["branch"] = branch
+
+    if not _git_branch_exists(project_dir, "test"):
+        if _git_branch_exists(project_dir, "main"):
+            base = "main"
+        elif _git_branch_exists(project_dir, "master"):
+            base = "master"
+        else:
+            rc, parent, _ = _git_run(project_dir, ["rev-parse", "--verify", "--quiet", f"{branch}~1"])
+            base = f"{branch}~1" if rc == 0 and parent.strip() else branch
+        rc, _, err = _git_run(project_dir, ["branch", "test", base])
+        if rc != 0:
+            result["message"] = f"Falha ao criar branch test: {err}"
+            return result
+
+    rc, _, err = _git_run(project_dir, ["checkout", "test"])
+    if rc != 0:
+        result["message"] = f"Nao foi possivel entrar na branch test: {err}"
+        return result
+
+    rc, out, err = _git_run(
+        project_dir,
+        ["merge", "--no-ff", "--no-edit", "-m", f"merge: {branch} -> test (homologacao)", branch],
+        timeout=60,
+    )
+    if rc != 0:
+        _git_run(project_dir, ["merge", "--abort"])
+        result["message"] = f"Merge de {branch} em test falhou (abortado). Resolva conflitos manualmente e repita: {err or out}"
+        return result
+
+    result["ok"] = True
+    result["message"] = (
+        f"Merge --no-ff de {branch} em test concluido. Valide em test; "
+        "somente apos OK explicito do usuario rode --promote-test para levar test -> main."
+    )
+    return result
+
+
+def git_promote_test(project_dir: Path) -> dict:
+    """Promove test -> main (ou master) com merge --no-ff. Exige acao explicita apos OK do usuario."""
+    result = {"action": "promote-test", "ok": False, "source": "test", "target": None, "message": ""}
+    if not _git_is_repo(project_dir):
+        result["message"] = "Diretorio nao e um repositorio git."
+        return result
+    if not _git_has_head(project_dir):
+        result["message"] = "Repositorio sem commits: nada para promover."
+        return result
+    if _git_is_dirty(project_dir):
+        result["message"] = "Working tree sujo: faca commit ou stash antes de promover test -> main."
+        return result
+    if not _git_branch_exists(project_dir, "test"):
+        result["message"] = "Branch 'test' nao existe: nada para promover."
+        return result
+
+    stable = "main" if _git_branch_exists(project_dir, "main") else (
+        "master" if _git_branch_exists(project_dir, "master") else None
+    )
+    if not stable:
+        result["message"] = "Branch 'main' (ou 'master') nao existe: crie a branch estavel antes de promover test."
+        return result
+    result["target"] = stable
+
+    rc, _, err = _git_run(project_dir, ["checkout", stable])
+    if rc != 0:
+        result["message"] = f"Nao foi possivel entrar na branch {stable}: {err}"
+        return result
+
+    rc, out, err = _git_run(
+        project_dir,
+        ["merge", "--no-ff", "--no-edit", "-m", f"release: test -> {stable} (aprovado pelo usuario)", "test"],
+        timeout=60,
+    )
+    if rc != 0:
+        _git_run(project_dir, ["merge", "--abort"])
+        result["message"] = f"Merge de test em {stable} falhou (abortado). Resolva conflitos manualmente e repita: {err or out}"
+        return result
+
+    result["ok"] = True
+    result["message"] = f"Promocao test -> {stable} concluida (merge --no-ff)."
+    return result
+
+
 def main():
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Bootstrap determinístico de projeto (/minerva)")
     parser.add_argument("project_dir", nargs="?", default=".", help="Diretório raiz do projeto")
     parser.add_argument(
@@ -1121,14 +1565,35 @@ def main():
     )
     parser.add_argument("--clean", "--uninstall", action="store_true", dest="clean", help="Remove artefatos da Minerva deste projeto (/minerva-clean)")
     parser.add_argument("--purge-docs", action="store_true", help="Com --clean, remove também docs/spec.md e docs/architecture.md mesmo editados")
-    parser.add_argument("--lite", "--no-services", action="store_true", dest="lite", help="Modo enxuto: ativa governança, ponytail, ai-memory e skills.json sem subir Painel/Kanban nem consultar cotas")
-    parser.add_argument("--force", action="store_true", help="Sobrescreve arquivos de template existentes")
+    parser.add_argument("--full", action="store_true", dest="full", help="Modo completo (opt-in): sobe Painel :3333, Kanban :3334, portais Maestri e consulta cotas")
+    parser.add_argument("--lite", "--no-services", action="store_true", dest="lite", help=argparse.SUPPRESS)
+    parser.add_argument("--start-feature", type=str, default=None, metavar="SLUG", help="Fluxo git: cria/entra em feature/<slug> (ou fix|refactor|docs/<slug>) a partir da branch test")
+    parser.add_argument("--merge-to-test", nargs="?", const="__current__", default=None, metavar="BRANCH", help="Fluxo git: merge --no-ff da branch de demanda (padrao: atual) em test apos QA + Reviewer")
+    parser.add_argument("--promote-test", action="store_true", help="Fluxo git: promove test -> main com merge --no-ff (somente apos OK explicito do usuario)")
+    parser.add_argument("--force", action="store_true", help="Re-sincroniza templates de governanca (.agents/ e AGENTS.md da raiz); nunca sobrescreve docs/ nem .kanban/board.json")
     parser.add_argument("--json", action="store_true", help="Saída em JSON")
     args = parser.parse_args()
+    if args.full and args.lite:
+        parser.error("--full e --lite/--no-services sao mutuamente exclusivos (o modo padrao atual ja e a governanca enxuta).")
 
     minerva_home = Path(__file__).resolve().parent.parent
     templates_dir = minerva_home / "templates" / "project"
     project_dir = Path(args.project_dir).resolve()
+
+    # Ações puras de fluxo git (feature/<slug> -> test -> main) com controle de alteração
+    if args.start_feature is not None or args.merge_to_test is not None or args.promote_test:
+        if args.promote_test:
+            git_res = git_promote_test(project_dir)
+        elif args.merge_to_test is not None:
+            git_res = git_merge_to_test(project_dir, args.merge_to_test)
+        else:
+            git_res = git_start_feature(project_dir, args.start_feature)
+        if args.json:
+            print(json.dumps(git_res, indent=2, ensure_ascii=False))
+        else:
+            icon = "OK" if git_res["ok"] else "ERRO"
+            print(f"[git-flow] {git_res['action']}: {icon} — {git_res['message']}")
+        sys.exit(0 if git_res["ok"] else 1)
 
     if args.clean:
         clean_res = clean_project_minerva(project_dir, templates_dir, purge_docs=args.purge_docs)
@@ -1147,18 +1612,35 @@ def main():
 
     project_dir.mkdir(parents=True, exist_ok=True)
     runtime_info = detect_runtime_host(project_dir)
+    last_run_mode = "full" if args.full else "governance"
+    running_services = {} if args.full else _running_project_services(project_dir)
+    # Se Painel/Kanban de um --full anterior seguem online, o modo efetivo continua "full".
+    mode = "full" if (args.full or running_services) else "governance"
+    is_maestri = runtime_info["host"] == "maestri"
 
     report = {
         "project_dir": str(project_dir),
+        "mode": mode,
+        "last_run_mode": last_run_mode,
+        "python": sys.executable or "python",
         "runtime": runtime_info,
-        "runtime_file": write_runtime_manifest(project_dir, runtime_info),
+        "runtime_file": write_runtime_manifest(
+            project_dir, runtime_info, mode, running_services or None, last_run_mode
+        ),
+        "services_running": running_services,
         "gitignore": merge_gitignore(project_dir, templates_dir / ".gitignore.minerva"),
         "created_files": [],
         "preserved_files": [],
+        "missing_templates": [],
         "mcp_json": merge_mcp_json(project_dir, templates_dir / ".mcp.json"),
         "rtk_hook": ensure_rtk_hook(project_dir, runtime_info),
-        "session_mode": configure_session_mode(project_dir, args.session_mode),
+        "session_mode": (
+            configure_session_mode(project_dir, args.session_mode)
+            if (is_maestri and args.full)
+            else "nao aplicavel (somente host Maestri com --full)"
+        ),
         "agent_sort": "skipped",
+        "legacy_governance": False,
         "services": {},
     }
 
@@ -1167,7 +1649,12 @@ def main():
         ".agents/MINERVA.md",
         ".agents/roles/front-end.md",
         ".agents/roles/back-end.md",
+        ".agents/roles/devops.md",
+        ".agents/roles/data.md",
+        ".agents/roles/mobile.md",
+        ".agents/roles/security.md",
         ".agents/roles/test-qa.md",
+        ".agents/roles/docs.md",
         ".agents/roles/review.md",
         "AGENTS.md",
         "docs/spec.md",
@@ -1175,51 +1662,66 @@ def main():
         "docs/adr/0001-architecture-decision-template.md",
         ".kanban/board.json",
     ]
-    always_sync_governance = {
-        ".agents/MINERVA.md",
-        ".agents/roles/front-end.md",
-        ".agents/roles/back-end.md",
-        ".agents/roles/test-qa.md",
-        ".agents/roles/review.md",
-    }
     for rel in rel_templates:
         src = templates_dir / rel
         dst = project_dir / rel
         if src.exists():
-            should_force = args.force or (rel in always_sync_governance)
+            # Preserva governança editada pelo usuário. Apenas --force re-sincroniza templates de
+            # governança (.agents/ e AGENTS.md); docs/ e .kanban/board.json NUNCA são sobrescritos.
+            is_governance = rel.startswith(".agents/") or rel == "AGENTS.md"
+            should_force = args.force and is_governance
             if copy_if_missing(src, dst, force=should_force):
                 report["created_files"].append(rel)
             else:
                 report["preserved_files"].append(rel)
+                if rel == ".agents/MINERVA.md" and not should_force:
+                    try:
+                        existing = dst.read_text(encoding="utf-8", errors="ignore")
+                        if ("governance" not in existing and "--full" not in existing
+                                and ("Painel" in existing or "3333" in existing)):
+                            report["legacy_governance"] = True
+                    except Exception:
+                        pass
+        else:
+            report["missing_templates"].append(rel)
 
     if args.archive_sprint:
         report["sprint_archive"] = archive_previous_sprint(project_dir, args.archive_sprint)
 
-    # Executa agent_sort.py para gerar .agents/skills.json
+    # Gera .agents/skills.json apenas quando ausente/desatualizado (ou com --force)
     agent_sort_script = minerva_home / "toolkits" / "agent_sort.py"
-    if agent_sort_script.exists():
+    if not _skills_index_needs_refresh(minerva_home, project_dir) and not args.force:
+        report["agent_sort"] = "preservado (sem mudancas; use --force para regenerar)"
+    elif agent_sort_script.exists():
         try:
-            subprocess.run(
+            res = subprocess.run(
                 [sys.executable or "python", str(agent_sort_script), str(project_dir), "--json"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_utf8_subprocess_env(),
                 timeout=10,
                 check=False,
             )
-            if (project_dir / ".agents" / "skills.json").exists():
+            if res.returncode == 0 and (project_dir / ".agents" / "skills.json").exists():
                 report["agent_sort"] = ".agents/skills.json atualizado"
+            else:
+                err_lines = (res.stderr or res.stdout or "").strip().splitlines()
+                tail = err_lines[-1][:120] if err_lines else "sem detalhes"
+                report["agent_sort"] = f"erro (rc={res.returncode}: {tail})"
         except Exception as e:
             report["agent_sort"] = f"erro ({e})"
 
-    if args.lite:
+    if not args.full:
         report["services"] = {
-            "painel_3333": "pulado (--lite)",
-            "kanban_3334": "pulado (--lite)",
+            "painel_3333": "pulado (modo padrao — use --full)",
+            "kanban_3334": "pulado (modo padrao — use --full)",
             "painel_port": None,
             "kanban_port": None,
             "painel_url": None,
             "kanban_url": None,
-            "maestri_portals": "pulado (--lite)",
+            "maestri_portals": "pulado (modo padrao — use --full)",
         }
     else:
         report["services"] = ensure_services_and_portals(minerva_home, project_dir, runtime_info)
@@ -1233,45 +1735,80 @@ def main():
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
-                    timeout=8,
+                    errors="replace",
+                    env=_utf8_subprocess_env(),
+                    timeout=40,
                     check=False,
                 )
                 if q_out.returncode == 0 and q_out.stdout.strip():
                     report["quotas"] = json.loads(q_out.stdout)
-            except Exception:
-                pass
+                else:
+                    err_lines = (q_out.stderr or q_out.stdout or "").strip().splitlines()
+                    tail = err_lines[-1][:120] if err_lines else "sem detalhes"
+                    report["quotas_error"] = f"rc={q_out.returncode}: {tail}"
+            except Exception as e:
+                report["quotas_error"] = str(e)
 
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
 
     is_maestri = runtime_info["host"] == "maestri"
+    is_full = args.full
+    mode_label = "completo (Painel + Kanban + Cotas)" if is_full else "governanca enxuta (padrao, sem Painel/Kanban)"
     print("=======================================================")
     print(f"  MINERVA WORKSPACE BOOTSTRAP: {project_dir.name}")
     print("=======================================================")
     print(f"  [0] Host Runtime     : {runtime_info['host_label']} (.agents/runtime.json)")
-    print(f"  [1] Skills Globais   : {minerva_home / 'skills'}")
-    print(f"  [2] .gitignore       : {report['gitignore']} ({project_dir / '.gitignore'})")
-    print(f"  [3] Governanca & Docs: {project_dir / '.agents'} | {project_dir / 'docs'}")
-    print(f"  [4] Arquivos criados : {len(report['created_files'])} ({', '.join(report['created_files']) if report['created_files'] else 'nenhum novo'})")
-    print(f"  [5] .mcp.json        : {report['mcp_json']} ({project_dir / '.mcp.json'})")
-    print(f"  [6] Hook RTK local   : {report['rtk_hook']}")
-    print(f"  [7] Modo de Sessões  : {report['session_mode']} ({project_dir / '.agents' / 'session-mode.json'})")
-    print(f"  [8] Agent-Sort       : {report['agent_sort']} ({project_dir / '.agents' / 'skills.json'})")
-    print(f"  [9] Painel           : {report['services']['painel_3333']} -> {report['services'].get('painel_url', 'http://localhost:3333')}")
-    print(f"  [10] Kanban          : {report['services']['kanban_3334']} -> {report['services'].get('kanban_url', 'http://localhost:3334')} ({project_dir / '.kanban' / 'board.json'})")
-    print(f"  [11] Portais Maestri : {report['services']['maestri_portals']}")
-    if is_maestri and report.get("quotas", {}).get("recommended_team_codes"):
-        print("  [12] Team CODES sugerido (Maestri Multi-CLI):")
+    print(f"  [1] Modo             : {mode_label}")
+    print(f"  [2] Skills Globais   : {minerva_home / 'skills'}")
+    print(f"  [3] .gitignore       : {report['gitignore']} ({project_dir / '.gitignore'})")
+    print(f"  [4] Governanca & Docs: {project_dir / '.agents'} | {project_dir / 'docs'}")
+    print(f"  [5] Arquivos criados : {len(report['created_files'])} ({', '.join(report['created_files']) if report['created_files'] else 'nenhum novo'})")
+    print(f"  [6] .mcp.json        : {report['mcp_json']} ({project_dir / '.mcp.json'})")
+    print(f"  [7] Hook RTK local   : {report['rtk_hook']}")
+    if is_maestri and is_full:
+        print(f"  [8] Modo de Sessões  : {report['session_mode']} ({project_dir / '.agents' / 'session-mode.json'})")
+    print(f"  [9] Agent-Sort       : {report['agent_sort']} ({project_dir / '.agents' / 'skills.json'})")
+    if report.get("missing_templates"):
+        print(f"  [!] Templates ausentes em ~/.minerva/templates: {', '.join(report['missing_templates'])} (rode /minerva-setup)")
+    if report.get("legacy_governance"):
+        print("  [!] Governanca antiga preservada em .agents/MINERVA.md — rode /minerva --force para atualizar os templates de .agents/ (docs/ e board.json continuam intactos)")
+    if is_full:
+        def _fmt_service(status_key: str, url_key: str) -> str:
+            st = str(report["services"].get(status_key) or "desconhecido")
+            url = report["services"].get(url_key)
+            if url and ("online" in st or "iniciado" in st):
+                return f"{st} -> {url}"
+            return f"{st} (URL indisponivel — rode /minerva-setup ou verifique Python/portas)"
+
+        print(f"  [10] Painel          : {_fmt_service('painel_3333', 'painel_url')}")
+        print(f"  [11] Kanban          : {_fmt_service('kanban_3334', 'kanban_url')} ({project_dir / '.kanban' / 'board.json'})")
+        print(f"  [12] Portais Maestri : {report['services']['maestri_portals']}")
+        if report.get("quotas_error"):
+            print(f"  [!] Cotas            : indisponiveis ({report['quotas_error']}) — verifique Python/CLIs e rode `python toolkits/minerva_quotas.py --host {runtime_info['host']}`")
+        elif not report.get("quotas"):
+            print("  [!] Cotas            : nao consultadas (minerva_quotas.py ausente ou sem saida)")
+    else:
+        running = report.get("services_running") or {}
+        if running:
+            urls = ", ".join(f"{k.capitalize()} {v['url']}" for k, v in running.items())
+            print(f"  [10] Painel/Kanban   : modo padrao nao altera servicos — ainda ONLINE de execucao anterior: {urls}")
+            print("       Para mante-los, use /minerva --full; para parar, use /minerva-clean (ou feche os processos).")
+        else:
+            print("  [10] Painel/Kanban   : nao iniciados (modo padrao) — use /minerva --full para subir Painel :3333 e Kanban :3334")
+        print(f"       Kanban em disco : {project_dir / '.kanban' / 'board.json'}")
+    if is_full and is_maestri and report.get("quotas", {}).get("recommended_team_codes"):
+        print("  [*] Team CODES sugerido (Maestri Multi-CLI):")
         for rec in report["quotas"]["recommended_team_codes"]:
             fo = ", ".join(rec.get("failover_presets", []))
             mdl = rec.get("recommended_model", "")
             print(f"       • {rec['role']:<36} -> {rec['preset']} [{mdl}] (Failover: {fo})")
     elif not is_maestri:
-        print("  [12] Orquestracao    : Sub-agentes Nativos / Swarm (IDE/CLI fora do Maestri)")
+        print("  [*] Orquestracao    : Sub-agentes Nativos / Swarm (IDE/CLI fora do Maestri)")
     print("-------------------------------------------------------")
     print("  👉 PERGUNTE AO USUARIO NA RESPOSTA DO /minerva:")
-    if is_maestri:
+    if is_maestri and is_full:
         print("     1) Modo de Sessoes: [1] Temporarias/Isoladas (ephemeral - nao polui /resume global)")
         print("                         [2] Normais/Salvas no Historico (persistent - aparece no /resume)")
         print("     2) Qual e a primeira demanda ou funcionalidade que vamos construir?")

@@ -1,6 +1,6 @@
 ---
 name: painel-agents
-description: Abre e gerencia o Painel de Agentes (telemetria, cotas, Kanban sync e aprovações) em tempo real na porta 3333. Use quando o usuário pedir para abrir o painel, verificar status/cotas ou como parte da inicialização do /minerva.
+description: Abre e gerencia o Painel de Agentes (telemetria, cotas, Kanban sync e aprovações) em tempo real na porta 3333. Use somente quando o usuário pedir para abrir o painel, verificar status/cotas, ou via `/minerva --full` (no `/minerva` padrão o Painel não é iniciado).
 user-invocable: true
 ---
 

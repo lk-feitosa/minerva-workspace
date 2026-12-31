@@ -21,8 +21,19 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+
+def _ensure_utf8_stdio():
+    """Evita UnicodeEncodeError em consoles Windows (cp1252) ao imprimir emojis/acentos."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
 def _read_json(path: Path) -> dict:
@@ -494,7 +505,7 @@ def pick_best_agy_model_for_role(agy_info: dict, role_key: str, use_top_tier: bo
 
 
 def resolve_effective_host(host_arg: str) -> str:
-    """Resolve o host ativo (explicito via --host ou via .agents/runtime.json do projeto no cwd)."""
+    """Resolve o host ativo (explicito via --host, runtime.json do projeto ou ambiente real do processo)."""
     if host_arg and host_arg != "auto":
         return host_arg
     rt_file = Path.cwd() / ".agents" / "runtime.json"
@@ -505,9 +516,13 @@ def resolve_effective_host(host_arg: str) -> str:
                 return str(doc["host"])
         except Exception:
             pass
-    if any(os.environ.get(k) for k in ("MAESTRI_PIPE", "MAESTRI_SOCKET", "MAESTRI_SURFACE_ID", "MAESTRI_WORKSPACE_ID")):
-        return "maestri"
-    return "maestri"
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from minerva_bootstrap import detect_runtime_host
+
+        return detect_runtime_host(Path.cwd()).get("host") or "ide-standalone"
+    except Exception:
+        return "ide-standalone"
 
 
 def build_team_recommendations(providers: dict, use_top_tier: bool = False, host: str = "maestri") -> list[dict]:
@@ -682,14 +697,20 @@ def build_team_recommendations(providers: dict, use_top_tier: bool = False, host
                 top_mdl = claude_top
 
             failovers = [providers[pid]["preset_name"] for pid in candidates[1:]]
+            if host == "ide-standalone":
+                executor_label = f"Sub-agente nativo ({p['preset_name']})"
+                failover_labels = [f"Sub-agente nativo ({providers[pid]['preset_name']})" for pid in candidates[1:]]
+            else:
+                executor_label = p["preset_name"]
+                failover_labels = failovers
             table.append(
                 {
                     "role": r["role"],
-                    "preset": p["preset_name"],
+                    "preset": executor_label,
                     "recommended_model": model_rec,
                     "top_tier_opt_in": top_mdl,
                     "provider_id": chosen_id,
-                    "failover_presets": failovers or [p["preset_name"]],
+                    "failover_presets": failover_labels or [executor_label],
                     "reason": r["reason_hint"],
                 }
             )
@@ -738,6 +759,7 @@ def inspect_all(live_agy: bool = False, use_top_tier: bool = False, host: str = 
 
 
 def main():
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Consulta Contas, TODOS os Modelos e Cotas direto dos CLIs no PC")
     parser.add_argument("--live", action="store_true", help="Força refresh ao vivo do `agy -p /usage` além do `codex app-server`")
     parser.add_argument("--top-tier", action="store_true", help="Usa o modelo #1 mais top da conta (apenas quando solicitado pelo usuário)")

@@ -21,9 +21,27 @@ import os
 import sys
 import json
 import re
+import unicodedata
 import argparse
 from pathlib import Path
 from collections import Counter
+
+
+def _norm(text: str) -> str:
+    """Normaliza texto para comparacao de palavras-chave (minusculo e sem acentos)."""
+    raw = unicodedata.normalize("NFKD", (text or "").lower())
+    return "".join(ch for ch in raw if not unicodedata.combining(ch))
+
+
+def _ensure_utf8_stdio():
+    """Evita UnicodeEncodeError em consoles Windows (cp1252) ao imprimir '→', emojis e acentos."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
 
 # Skills fundamentais de governanca e economia de tokens que SEMPRE pertencem ao DAILY
 CORE_GOVERNANCE_SKILLS = [
@@ -145,7 +163,7 @@ def parse_skill_metadata(skill_dir: Path):
             "dir_name": skill_dir.name,
             "path": str(skill_file.resolve()),
             "description": description,
-            "tokens": set(re.findall(r"\w{3,}", (name + " " + description).lower()))
+            "tokens": set(re.findall(r"[a-z0-9]{3,}", _norm(name + " " + description)))
         }
     except Exception as e:
         return None
@@ -200,7 +218,6 @@ def sort_skills_for_project(project_dir: Path, all_skills: dict):
     """Classifica skills em DAILY vs LIBRARY com base em evidencias reais do repositorio."""
     evidence = detect_project_evidence(project_dir)
     daily_skills = {}
-    library_skills = {}
     
     # 1. Adiciona Core Governance ao DAILY
     for core in CORE_GOVERNANCE_SKILLS:
@@ -222,14 +239,12 @@ def sort_skills_for_project(project_dir: Path, all_skills: dict):
                     "reason": reason
                 }
                 
-    # 3. Todas as demais vao para a LIBRARY
-    for name, data in all_skills.items():
+    # 3. Todas as demais vao para a LIBRARY (indice enxuto: apenas nomes; use --match/--search para detalhes)
+    library_names = []
+    for name in sorted(all_skills):
         if name not in daily_skills:
-            library_skills[name] = {
-                "description": data["description"],
-                "path": data["path"]
-            }
-            
+            library_names.append(name)
+
     return {
         "project_path": str(project_dir.resolve()),
         "evidence": {
@@ -238,30 +253,31 @@ def sort_skills_for_project(project_dir: Path, all_skills: dict):
             "categories": sorted(list(evidence["categories"]))
         },
         "daily_count": len(daily_skills),
-        "library_count": len(library_skills),
+        "library_count": len(library_names),
         "daily_skills": daily_skills,
-        "library_skills": library_skills
+        "library_skills": library_names,
+        "read_hint": "Indice compacto: nao leia este arquivo inteiro no contexto. Use agent_sort.py --team-plan ou --search/--match."
     }
 
 def search_skills(query: str, all_skills: dict, top_k: int = 5):
     """Busca ultra-rapida por termo ou descricao de demanda na LIBRARY (zero tokens LLM)."""
-    query_tokens = set(re.findall(r"\w{3,}", query.lower()))
+    query_tokens = set(re.findall(r"[a-z0-9]{3,}", _norm(query)))
     if not query_tokens:
         return []
         
     scores = []
     for name, data in all_skills.items():
         skill_tokens = data["tokens"]
-        name_lower = name.lower()
-        desc_lower = data["description"].lower()
+        name_norm = _norm(name)
+        desc_norm = _norm(data["description"])
         
         # Pontuacao base
         score = 0
         # Correspondencia exata no nome
         for qt in query_tokens:
-            if qt in name_lower:
+            if qt in name_norm:
                 score += 5.0
-            if qt in desc_lower:
+            if qt in desc_norm:
                 score += 2.0
             if qt in skill_tokens:
                 score += 1.0
@@ -274,11 +290,200 @@ def search_skills(query: str, all_skills: dict, top_k: int = 5):
 
 
 ROLE_DEFINITIONS = [
-    ("front-end", "Front-End (agent/ui)", ["context-mode", "ai-memory", "magicpath", "shadcn"], True),
-    ("back-end", "Back-End (agent/backend)", ["context-mode", "ai-memory"], True),
-    ("test-qa", "Test & QA (agent/tests)", ["context-mode", "ai-memory", "agent-desktop"], True),
-    ("review", "Reviewer (agent/review)", ["ai-memory", "context-mode"], False),
+    {
+        "slug": "front-end",
+        "key": "ui",
+        "label": "Front-End (agent/ui)",
+        "quota_label": "Front-End Specialist (agent/ui)",
+        "mcps": ["context-mode", "ai-memory", "magicpath", "shadcn"],
+        "extra_mcp": ("agent-desktop", ["desktop", "screenshot", "visual", "janela"]),
+        "keywords": ["ui", "ux", "front-end", "frontend", "tela", "layout", "css", "estilo", "componente", "animac", "react", "next.js", "vue", "svelte", "tailwind", "design", "responsiv", "shadcn", "landing", "pagina", "dashboard", "botao", "menu", "formulario", "checkout", "acessibilidade"],
+    },
+    {
+        "slug": "back-end",
+        "key": "backend",
+        "label": "Back-End (agent/backend)",
+        "quota_label": "Back-End Specialist (agent/backend)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": ("rea", ["reverse", "binario", "binary", "apk", "decompil", "frida"]),
+        "keywords": ["api", "backend", "back-end", "servidor", "banco", "database", "sql", "db", "auth", "login", "endpoint", "integr", "pagamento", "checkout", "prisma", "fastapi", "express", "nest", "django", "webhook", "fila", "queue", "cache", "autentic"],
+    },
+    {
+        "slug": "devops",
+        "key": "devops",
+        "label": "DevOps & Infra (agent/devops)",
+        "quota_label": "DevOps & Infra Specialist (agent/devops)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": None,
+        "keywords": ["docker", "container", "ci/cd", "pipeline", "deploy", "infra", "kubernetes", "k8s", "terraform", "github actions", "vercel", "aws", "cloud", "nginx", "devops", "monitor", "observabilidade", "dockerfile", "compose"],
+    },
+    {
+        "slug": "data",
+        "key": "data",
+        "label": "Data & ML (agent/data)",
+        "quota_label": "Data & ML Specialist (agent/data)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": None,
+        "keywords": ["dataset", "etl", "machine learning", "ml", "treino", "treinar", "pandas", "analytics", "data science", "llm", "rag", "embedding", "pytorch", "scikit", "metricas", "previsao", "forecast"],
+    },
+    {
+        "slug": "mobile",
+        "key": "mobile",
+        "label": "Mobile (agent/mobile)",
+        "quota_label": "Mobile Specialist (agent/mobile)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": None,
+        "keywords": ["mobile", "android", "ios", "react native", "flutter", "swift", "kotlin", "expo", "app nativo"],
+    },
+    {
+        "slug": "security",
+        "key": "security",
+        "label": "Security & Compliance (agent/security)",
+        "quota_label": "Security & Compliance Specialist (agent/security)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": None,
+        "keywords": ["seguranca", "security", "lgpd", "auditoria", "audit", "vulnerab", "pentest", "owasp", "privacidade", "compliance", "gdpr", "hardening", "csrf", "xss", "injection"],
+    },
+    {
+        "slug": "test-qa",
+        "key": "tests",
+        "label": "Test & QA (agent/tests)",
+        "quota_label": "Test & QA Specialist (agent/tests)",
+        "mcps": ["context-mode", "ai-memory", "agent-desktop"],
+        "extra_mcp": None,
+        "keywords": ["teste", "test", "qa", "e2e", "playwright", "cobertura", "bug", "build", "lint", "cypress", "jest", "vitest", "pytest"],
+    },
+    {
+        "slug": "docs",
+        "key": "docs",
+        "label": "Docs & Spec (agent/docs)",
+        "quota_label": "Docs & Spec Specialist (agent/docs)",
+        "mcps": ["context-mode", "ai-memory"],
+        "extra_mcp": None,
+        "keywords": ["documenta", "readme", "docs", "documentation", "guia", "artigo", "especifica", "spec", "adr", "manual"],
+    },
+    {
+        "slug": "review",
+        "key": "review",
+        "label": "Reviewer (agent/review)",
+        "quota_label": "Code & Security Reviewer (agent/review)",
+        "mcps": ["ai-memory", "context-mode"],
+        "extra_mcp": None,
+        "keywords": ["revis", "review", "code review"],
+    },
 ]
+ROLE_BY_SLUG = {r["slug"]: r for r in ROLE_DEFINITIONS}
+BASE_ROLE_SLUGS = ["front-end", "back-end", "test-qa", "review"]
+QA_TRIGGER_SLUGS = {"front-end", "back-end", "data", "mobile"}
+
+
+def _kw_hits(text: str, keywords) -> list[str]:
+    """Retorna palavras-chave presentes no texto normalizado.
+
+    Casa apenas no INICIO de uma palavra (prefixo), para que stems como `revis`,
+    `spec` e `test` nao disparem em `previsao`, `especial` ou `atestado`.
+    Siglas curtas (<=3) exigem palavra inteira.
+    """
+    hits = []
+    for kw in keywords:
+        k = _norm(kw)
+        if not k:
+            continue
+        if len(k) <= 3:
+            pat = rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])"
+        else:
+            pat = rf"(?<![a-z0-9]){re.escape(k)}"
+        if re.search(pat, text):
+            hits.append(kw)
+    return hits
+
+
+def infer_team(demand: str):
+    """
+    Monta o time sob medida para a demanda (nunca fixo):
+      - papeis especialistas entram por sinais da demanda;
+      - test-qa entra quando ha papel de codigo/dados/mobile ou sinais de teste;
+      - review entra como gate final sempre que ha algum papel ativo.
+    Retorna (slugs_ativos_ordenados, motivos_por_slug, slugs_ignorados).
+    """
+    d = _norm(demand or "")
+    if not d.strip():
+        return (
+            list(BASE_ROLE_SLUGS),
+            {slug: "demanda vazia: time base" for slug in BASE_ROLE_SLUGS},
+            [r["slug"] for r in ROLE_DEFINITIONS if r["slug"] not in BASE_ROLE_SLUGS],
+        )
+
+    reasons = {}
+    active = set()
+    for role in ROLE_DEFINITIONS:
+        slug = role["slug"]
+        if slug in ("test-qa", "review"):
+            continue
+        hits = _kw_hits(d, role["keywords"])
+        if hits:
+            active.add(slug)
+            reasons[slug] = f"sinais na demanda: {', '.join(hits)}"
+
+    test_hits = _kw_hits(d, ROLE_BY_SLUG["test-qa"]["keywords"])
+    review_hits = _kw_hits(d, ROLE_BY_SLUG["review"]["keywords"])
+
+    # Sem papel especialista e sem sinal de teste, um match isolado de "review"
+    # nao sustenta um time so com reviewer: cai no time base.
+    if not active and not test_hits:
+        return (
+            list(BASE_ROLE_SLUGS),
+            {slug: "sem sinais especificos: time base" for slug in BASE_ROLE_SLUGS},
+            [r["slug"] for r in ROLE_DEFINITIONS if r["slug"] not in BASE_ROLE_SLUGS],
+        )
+
+    if (active & QA_TRIGGER_SLUGS) or test_hits:
+        active.add("test-qa")
+        reasons["test-qa"] = (
+            f"sinais na demanda: {', '.join(test_hits)}"
+            if test_hits
+            else "validacao obrigatoria para demanda de codigo/dados/mobile"
+        )
+    if active or review_hits:
+        active.add("review")
+        reasons["review"] = "gate final obrigatorio (QA + build + revisao antes do merge em test)"
+
+    ordered = [r["slug"] for r in ROLE_DEFINITIONS if r["slug"] in active]
+    skipped = [r["slug"] for r in ROLE_DEFINITIONS if r["slug"] not in active]
+    return ordered, reasons, skipped
+
+
+def build_catalog_audit(all_skills: dict):
+    """Mede o custo de exposicao do catalogo global (frontmatter de todas as skills)."""
+    entries = []
+    total_fm = 0
+    for name, data in all_skills.items():
+        p = Path(data["path"])
+        fm_chars = 0
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            if txt.startswith("---"):
+                parts = txt.split("---", 2)
+                if len(parts) >= 3:
+                    fm_chars = len(parts[1])
+            else:
+                fm_chars = len(txt.splitlines()[0]) if txt else 0
+        except Exception:
+            pass
+        total_fm += fm_chars
+        entries.append({
+            "name": name,
+            "frontmatter_chars": fm_chars,
+            "description_chars": len(data["description"]),
+        })
+    entries.sort(key=lambda x: x["frontmatter_chars"], reverse=True)
+    return {
+        "skill_count": len(all_skills),
+        "frontmatter_chars_total": total_fm,
+        "approx_tokens_if_all_loaded": round(total_fm / 4),
+        "largest_frontmatters": entries[:10],
+        "hint": "Se o host injeta todas as skills globais no contexto, mantenha expostas apenas as DAILY/core e guarde o restante em uma biblioteca sob demanda.",
+    }
 
 
 def discover_available_mcps(project_dir: Path):
@@ -308,9 +513,9 @@ def parse_role_skills(project_dir: Path):
     """Extrai as skills prioritarias de cada papel em .agents/roles/*.md (com fallback no template global)."""
     role_skills = {}
     project_roles_dir = project_dir / ".agents" / "roles"
-    template_roles_dir = Path.home() / ".minerva" / "templates" / "project" / ".agents" / "roles"
+    template_roles_dir = Path(__file__).resolve().parent.parent / "templates" / "project" / ".agents" / "roles"
 
-    for slug, _, _, _ in ROLE_DEFINITIONS:
+    for slug in ROLE_BY_SLUG:
         role_file = project_roles_dir / f"{slug}.md"
         if not role_file.is_file():
             role_file = template_roles_dir / f"{slug}.md"
@@ -332,42 +537,60 @@ def parse_role_skills(project_dir: Path):
 
 
 def build_team_plan(project_dir: Path, demand: str, all_skills: dict):
-    """Monta o plano deterministico de Skills + MCPs por papel para o Gate de Aprovacao da Minerva."""
+    """Monta o plano deterministico de Time + Skills + MCPs por papel ativo para o Gate da Minerva."""
     available_mcps = discover_available_mcps(project_dir)
     role_base_skills = parse_role_skills(project_dir)
     demand_matches = search_skills(demand, all_skills, top_k=8) if demand else []
-    demand_lower = (demand or "").lower()
-
-    extra_mcps_by_role = {
-        "front-end": ["agent-desktop"] if any(k in demand_lower for k in ("desktop", "screenshot", "visual", "janela")) else [],
-        "back-end": ["rea"] if any(k in demand_lower for k in ("reverse", "binario", "binary", "apk", "decompil", "frida")) else [],
-        "test-qa": [],
-        "review": [],
-    }
+    demand_norm = _norm(demand or "")
+    active_slugs, reasons, skipped = infer_team(demand)
 
     roles_plan = {}
-    for slug, label, preferred_mcps, include_ponytail in ROLE_DEFINITIONS:
-        skills_list = []
+    team = []
+    for slug in active_slugs:
+        role = ROLE_BY_SLUG[slug]
+        base_list = []
         for sk in role_base_skills.get(slug, []):
-            if sk in all_skills and sk not in skills_list:
-                skills_list.append(sk)
+            if sk in all_skills and sk not in base_list:
+                base_list.append(sk)
 
-        # Limita a lista base do papel para evitar bloat no prompt, mantendo o essencial + ponytail
-        skills_list = skills_list[:7]
-        if include_ponytail and "ponytail" in all_skills and "ponytail" not in skills_list:
+        # Skills que a propria demanda pediu entram na frente do corte.
+        matched_top = [
+            sk["name"] for _, sk in demand_matches[:3]
+            if sk["name"] in all_skills
+        ]
+        prioritized = [s for s in base_list if s in matched_top]
+        for s in matched_top:
+            if s not in prioritized:
+                prioritized.append(s)
+        rest = [s for s in base_list if s not in prioritized]
+        # Limita para evitar bloat no prompt, mantendo o essencial + matches diretos + ponytail
+        skills_list = (prioritized + rest)[:7]
+        if "ponytail" in all_skills and "ponytail" not in skills_list:
             skills_list.append("ponytail")
 
         mcps_list = []
-        for mcp_name in preferred_mcps + extra_mcps_by_role.get(slug, []):
+        for mcp_name in role.get("mcps", []):
             if mcp_name in available_mcps and mcp_name not in mcps_list:
                 mcps_list.append(mcp_name)
+        extra = role.get("extra_mcp")
+        if extra and any(k in demand_norm for k in extra[1]):
+            if extra[0] in available_mcps and extra[0] not in mcps_list:
+                mcps_list.append(extra[0])
 
         roles_plan[slug] = {
-            "label": label,
+            "label": role["label"],
+            "quota_role": role["quota_label"],
+            "reason": reasons.get(slug, ""),
             "skills": skills_list,
             "skill_paths": {sk: all_skills[sk]["path"] for sk in skills_list if sk in all_skills},
             "mcps": mcps_list,
         }
+        team.append({
+            "slug": slug,
+            "key": role["key"],
+            "label": role["label"],
+            "reason": reasons.get(slug, ""),
+        })
 
     formatted_matches = [
         {
@@ -380,7 +603,7 @@ def build_team_plan(project_dir: Path, demand: str, all_skills: dict):
     ]
 
     top_score = formatted_matches[0]["score"] if formatted_matches else 0.0
-    suggest_find_skills = bool(demand and top_score < 6.0)
+    suggest_find_skills = bool(demand and top_score < 3.0)
     find_skills_hint = (
         f"Lacuna detectada (melhor score local: {top_score}). Considere rodar `npx skills find <termo>` via skill `find-skills` e propor a instalacao ao usuario no Gate."
         if suggest_find_skills
@@ -390,6 +613,9 @@ def build_team_plan(project_dir: Path, demand: str, all_skills: dict):
     return {
         "project_path": str(project_dir.resolve()),
         "demand": demand,
+        "team_size": len(team),
+        "team": team,
+        "skipped_roles": skipped,
         "available_mcps": available_mcps,
         "roles": roles_plan,
         "demand_matches": formatted_matches,
@@ -399,11 +625,13 @@ def build_team_plan(project_dir: Path, demand: str, all_skills: dict):
 
 
 def main():
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Classificador DAILY vs LIBRARY de Skills & Busca Hibrida para Minerva")
     parser.add_argument("target_dir", nargs="?", default=".", help="Diretorio do projeto para analisar (padrao: atual)")
     parser.add_argument("--search", "-s", type=str, help="Busca por palavra-chave na biblioteca de skills")
     parser.add_argument("--match", "-m", type=str, help="Busca semantica/intencao de demanda para sugerir skill especifica")
-    parser.add_argument("--team-plan", "-t", type=str, help="Gera plano de Skills + MCPs por papel do Team CODES para o Gate de Aprovacao")
+    parser.add_argument("--team-plan", "-t", nargs="?", const="", type=str, help="Gera plano de Time + Skills + MCPs por papel ativo para o Gate de Aprovacao (sem texto = time base)")
+    parser.add_argument("--audit-catalog", action="store_true", help="Mede o custo do catalogo global de skills (frontmatter/descricoes) em caracteres e tokens aproximados")
     parser.add_argument("--json", action="store_true", help="Retorna o resultado estritamente em formato JSON")
     parser.add_argument("--output", "-o", type=str, help="Caminho do arquivo json de saida (padrao: .agents/skills.json)")
     
@@ -414,6 +642,21 @@ def main():
     skills_dirs = find_skills_directories(target_path)
     all_skills = scan_all_skills(skills_dirs)
 
+    # Caso -1: Auditoria do custo do catalogo global
+    if args.audit_catalog:
+        audit = build_catalog_audit(all_skills)
+        if args.json:
+            print(json.dumps(audit, indent=2, ensure_ascii=False))
+        else:
+            print("MINERVA CATALOG AUDIT")
+            print(f"Skills no catalogo global: {audit['skill_count']}")
+            print(f"Frontmatters somados     : {audit['frontmatter_chars_total']} chars (~{audit['approx_tokens_if_all_loaded']} tokens se todas forem expostas ao contexto)")
+            print("Maiores frontmatters:")
+            for item in audit["largest_frontmatters"]:
+                print(f"  - {item['name']}: {item['frontmatter_chars']} chars")
+            print(f"Dica: {audit['hint']}")
+        return
+    
     # Caso 0: Modo Plano de Time (Skills + MCPs por papel para o Gate de Aprovacao)
     if args.team_plan is not None:
         team_plan = build_team_plan(target_path, args.team_plan, all_skills)
@@ -421,17 +664,20 @@ def main():
             print(json.dumps(team_plan, indent=2, ensure_ascii=False))
         else:
             print("\n========================================================")
-            print("MINERVA TEAM PLAN: Skills & MCPs por Papel (Local-First)")
+            print("MINERVA TEAM PLAN: Time sob Demanda (Skills & MCPs por Papel)")
             print("========================================================")
             print(f"Projeto: {team_plan['project_path']}")
             if team_plan["demand"]:
                 print(f"Demanda: {team_plan['demand']}")
+            print(f"Time ativo ({team_plan['team_size']}): {', '.join(t['label'] for t in team_plan['team']) or 'nenhum'}")
+            if team_plan["skipped_roles"]:
+                print(f"Nao acionados: {', '.join(team_plan['skipped_roles'])}")
             print(f"MCPs disponiveis no ambiente: {', '.join(team_plan['available_mcps'].keys()) or 'nenhum'}")
             print("-" * 56)
             for slug, info in team_plan["roles"].items():
                 sk_str = ", ".join(info["skills"]) if info["skills"] else "(nenhuma)"
                 mcp_str = ", ".join(info["mcps"]) if info["mcps"] else "(nenhum)"
-                print(f"[{info['label']}]")
+                print(f"[{info['label']}] — {info.get('reason', '')}")
                 print(f"  Skills: {sk_str}")
                 print(f"  MCPs:   {mcp_str}")
             if team_plan["demand_matches"]:

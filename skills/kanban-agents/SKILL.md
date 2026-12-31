@@ -1,6 +1,6 @@
 ---
 name: kanban-agents
-description: Inicia e opera o Kanban Minimalista local (porta 3334, arquivo .kanban/board.json) para gerenciar tarefas por projeto. Use quando o usuário pedir para abrir o kanban, criar/atualizar cartões ou como parte da inicialização do /minerva.
+description: Inicia e opera o Kanban Minimalista local (porta 3334, arquivo .kanban/board.json) para gerenciar tarefas por projeto. Use quando o usuário pedir para abrir o kanban, criar/atualizar cartões, ou via `/minerva --full` (no `/minerva` padrão o Kanban em disco é mantido, mas o servidor :3334 não é iniciado).
 user-invocable: true
 ---
 

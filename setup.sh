@@ -86,6 +86,45 @@ ensure_link() {
   echo "    [+] Link criado: $link_path -> $target_path"
 }
 
+ensure_skill_entry_links() {
+  local dir_path="$1"
+  local source_skills_dir="$2"
+  mkdir -p "$dir_path"
+  if [ -L "$dir_path" ]; then
+    local resolved
+    resolved="$(readlink -f "$dir_path" 2>/dev/null || true)"
+    [ "$resolved" = "$source_skills_dir" ] && return 0
+  fi
+  local created=0
+  local failed=0
+  local preserved_real=0
+  for skill in "$source_skills_dir"/*; do
+    [ -d "$skill" ] || continue
+    local name link
+    name="$(basename "$skill")"
+    link="$dir_path/$name"
+    if [ -L "$link" ]; then continue; fi
+    if [ -e "$link" ]; then
+      preserved_real=$((preserved_real + 1))
+      continue
+    fi
+    if ln -s "$skill" "$link" 2>/dev/null; then
+      created=$((created + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  if [ "$created" -gt 0 ]; then
+    echo "    [+] $created skills vinculadas em $dir_path (Antigravity/Gemini)"
+  fi
+  if [ "$failed" -gt 0 ]; then
+    echo "    [!] $failed links falharam em $dir_path (no Windows/Git Bash habilite Developer Mode ou rode como admin)"
+  fi
+  if [ "$preserved_real" -gt 0 ]; then
+    echo "    [i] $preserved_real pastas reais preservadas em $dir_path (nao sao links para ~/.minerva/skills)"
+  fi
+}
+
 echo "[1/6] Migrando layout antigo (.agents -> .minerva) e skills existentes..."
 if [ -L "$HOME/.agents" ]; then
   rm -f "$HOME/.agents"
@@ -110,11 +149,19 @@ ensure_link "$MINERVA_HOME" "$SCRIPT_DIR"
 for st in "${SKILL_TARGETS[@]}"; do
   ensure_link "$st" "$SKILLS_DIR"
 done
+# Antigravity/Gemini tambem leem estes diretorios; vincula skill por skill para nao esconder skills de terceiros ja presentes.
+for ad in "$HOME/.gemini/skills" "$HOME/.gemini/antigravity/skills" "$HOME/.gemini/antigravity-cli/skills"; do
+  ensure_skill_entry_links "$ad" "$SKILLS_DIR"
+done
 
 echo ""
 echo "[3/6] Verificando dependências no PATH..."
 command -v node >/dev/null 2>&1 && HAS_NODE=1 || HAS_NODE=0
-command -v python3 >/dev/null 2>&1 && echo "    [+] Python3 detectado" || echo "    [-] Python3 não encontrado"
+if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 || command -v py >/dev/null 2>&1; then
+  echo "    [+] Python detectado"
+else
+  echo "    [-] Python não encontrado (necessário para /minerva e, no --full, para painel-agents / kanban-agents)"
+fi
 command -v git >/dev/null 2>&1 && HAS_GIT=1 || HAS_GIT=0
 [ "$HAS_NODE" -eq 1 ] && echo "    [+] Node.js detectado" || echo "    [-] Node.js não encontrado"
 [ "$HAS_GIT" -eq 1 ] && echo "    [+] Git detectado" || echo "    [-] Git não encontrado"
@@ -203,6 +250,14 @@ if [ "$SKIP_TOOLS" -eq 0 ] && [ "$HAS_GIT" -eq 1 ] && [ -f "$MANIFEST" ]; then
     fi
   done <<< "$COMPANION_LINES"
 fi
+
+# Re-vincula apos instalar o catalogo em [5/6]: skills novas tambem entram nos diretorios do Antigravity/Gemini.
+echo ""
+echo "[links] Atualizando links de skills do Antigravity/Gemini..."
+for ad in "$HOME/.gemini/skills" "$HOME/.gemini/antigravity/skills" "$HOME/.gemini/antigravity-cli/skills"; do
+  ensure_skill_entry_links "$ad" "$SKILLS_DIR"
+done
+echo "    [i] Se instalar mais skills depois (npx skills add), rode /minerva-setup de novo para vincula-las."
 
 echo ""
 echo "======================================================="

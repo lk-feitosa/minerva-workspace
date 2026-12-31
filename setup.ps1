@@ -96,6 +96,43 @@ function Ensure-Junction {
     Write-Host "    [+] Junction criada: $LinkPath -> $TargetPath" -ForegroundColor Green
 }
 
+function Ensure-SkillEntryLinks {
+    param([string]$DirPath, [string]$SourceSkillsDir)
+    if (-not (Test-Path $DirPath)) { New-Item -ItemType Directory -Path $DirPath -Force | Out-Null }
+    $dirItem = Get-Item $DirPath -Force
+    $isReparse = [bool]($dirItem.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    if ($isReparse) {
+        $resolved = Normalize-PathString ($dirItem.Target | Select-Object -First 1)
+        if ($resolved -eq (Normalize-PathString $SourceSkillsDir)) { return }
+    }
+    $created = 0
+    $failed = 0
+    $preservedReal = 0
+    foreach ($skill in (Get-ChildItem -Path $SourceSkillsDir -Directory -Force)) {
+        $link = Join-Path $DirPath $skill.Name
+        if (Test-Path $link) {
+            $existingItem = Get-Item $link -Force
+            if (-not ($existingItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $preservedReal++ }
+            continue
+        }
+        cmd /c mklink /J "$link" "$($skill.FullName)" | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $created++
+        } else {
+            $failed++
+        }
+    }
+    if ($created -gt 0) {
+        Write-Host "    [+] $created skills vinculadas em $DirPath (Antigravity/Gemini)" -ForegroundColor Green
+    }
+    if ($failed -gt 0) {
+        Write-Host "    [!] $failed links falharam em $DirPath (rode o setup novamente como usuario normal, sem restricao de junction)" -ForegroundColor Yellow
+    }
+    if ($preservedReal -gt 0) {
+        Write-Host "    [i] $preservedReal pastas reais preservadas em $DirPath (nao sao links para ~/.minerva/skills)" -ForegroundColor DarkGray
+    }
+}
+
 Write-Host "[1/6] Migrando layout antigo (.agents -> .minerva) e skills existentes..." -ForegroundColor Cyan
 $LegacyAgentsRoot = Join-Path $HOME ".agents"
 if (Test-Path $LegacyAgentsRoot) {
@@ -121,16 +158,23 @@ Write-Host ""
 Write-Host "[2/6] Criando raiz ~/.minerva e conectando CLIs sem duplicacao..." -ForegroundColor Cyan
 Ensure-Junction $MinervaHome $ScriptDir
 foreach ($st in $SkillTargets) { Ensure-Junction $st $SkillsDir }
+# Antigravity/Gemini tambem leem estes diretorios; vincula skill por skill para nao esconder skills de terceiros ja presentes.
+$AntigravitySkillDirs = @(
+    (Join-Path $HOME ".gemini\skills"),
+    (Join-Path $HOME ".gemini\antigravity\skills"),
+    (Join-Path $HOME ".gemini\antigravity-cli\skills")
+)
+foreach ($ad in $AntigravitySkillDirs) { Ensure-SkillEntryLinks $ad $SkillsDir }
 
 Write-Host ""
 Write-Host "[3/6] Verificando ferramentas no PATH..." -ForegroundColor Cyan
 $HasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
 $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
-$HasPython = [bool](Get-Command python -ErrorAction SilentlyContinue)
+$HasPython = [bool](Get-Command python -ErrorAction SilentlyContinue) -or [bool](Get-Command py -ErrorAction SilentlyContinue) -or [bool](Get-Command python3 -ErrorAction SilentlyContinue)
 $HasRtk = [bool](Get-Command rtk -ErrorAction SilentlyContinue)
 $HasGraphify = [bool](Get-Command graphify -ErrorAction SilentlyContinue)
 if ($HasNode) { Write-Host "    [+] Node.js detectado" -ForegroundColor Green } else { Write-Host "    [-] Node.js nao encontrado (necessario para npx skills / context-mode)" -ForegroundColor Yellow }
-if ($HasPython) { Write-Host "    [+] Python detectado" -ForegroundColor Green } else { Write-Host "    [-] Python nao encontrado (necessario para painel-agents / kanban-agents)" -ForegroundColor Yellow }
+if ($HasPython) { Write-Host "    [+] Python detectado" -ForegroundColor Green } else { Write-Host "    [-] Python nao encontrado (necessario para /minerva e, no --full, para painel-agents / kanban-agents)" -ForegroundColor Yellow }
 if ($HasGit) { Write-Host "    [+] Git detectado" -ForegroundColor Green } else { Write-Host "    [-] Git nao encontrado" -ForegroundColor Yellow }
 if ($HasRtk) { Write-Host "    [+] rtk detectado (hook local por projeto habilitado)" -ForegroundColor Green } else { Write-Host "    [i] Opcional: instale rtk (github.com/rtk-ai/rtk/releases)" -ForegroundColor DarkGray }
 if ($HasGraphify) { Write-Host "    [+] graphify detectado (grafo AST por projeto habilitado)" -ForegroundColor Green } else { Write-Host "    [i] Opcional: uv tool install graphifyy" -ForegroundColor DarkGray }
@@ -220,6 +264,12 @@ if (-not $SkipTools -and $HasGit -and (Test-Path $ManifestPath)) {
         }
     }
 }
+
+# Re-vincula apos instalar o catalogo em [5/6]: skills novas tambem entram nos diretorios do Antigravity/Gemini.
+Write-Host ""
+Write-Host "[links] Atualizando links de skills do Antigravity/Gemini..."
+foreach ($ad in $AntigravitySkillDirs) { Ensure-SkillEntryLinks $ad $SkillsDir }
+Write-Host "    [i] Se instalar mais skills depois (npx skills add), rode /minerva-setup de novo para vincula-las."
 
 Write-Host ""
 Write-Host "=======================================================" -ForegroundColor Cyan

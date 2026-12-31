@@ -1,8 +1,9 @@
 # --- Minerva Governance & Local AI Runtime ---
 .maestri/
-.kanban/
+.kanban/archive/
 .agents/cache/
 .ai-memory/cache/
+.claude/settings.local.json
 ai-memory/
 graphify-out/
 *.session

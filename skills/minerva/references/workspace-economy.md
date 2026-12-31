@@ -43,5 +43,9 @@ Objetivo: reduzir tokens gastos na janela da sessão **sem alterar terminais glo
 * **Repositório:** `Graphify-Labs/graphify` (`uv tool install graphifyy`)
 * **Uso no projeto:** `graphify .` cria `graphify-out/` (`graph.json`, `GRAPH_REPORT.md`, `graph.html`) via AST (`tree-sitter`) local para evitar greps repetitivos. Adicione `graphify-out/` ao `.gitignore`.
 
-## 5. Nota sobre Headroom (Avançado / Opt-In)
+## 6. Índice Compacto de Skills (`.agents/skills.json`)
+* `.agents/skills.json` agora guarda apenas nomes das skills da LIBRARY (índice enxuto) + descrição das DAILY/MCPs; **não leia o arquivo inteiro no contexto** — use `agent_sort.py . --team-plan "<demanda>"`, `--match "<termo>"` ou `--search "<termo>"`.
+* Para medir o custo real do catálogo global exposto aos hosts, rode `python ~/.minerva/toolkits/agent_sort.py . --audit-catalog` (frontmatters somados e tokens aproximados). Se o host injeta todas as skills globais, mantenha expostas só as DAILY/core.
+
+## 7. Nota sobre Headroom (Avançado / Opt-In)
 * `headroomlabs-ai/headroom` exige Python 3.13, daemon proxy HTTP (`127.0.0.1:8787`) e override de `ANTHROPIC_BASE_URL`. Não faz parte do bootstrap automático para manter a instalação zero-atrito e multi-CLI.

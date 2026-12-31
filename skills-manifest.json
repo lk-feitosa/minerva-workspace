@@ -107,10 +107,6 @@
       "skills": ["*"]
     },
     {
-      "repo": "Kc1t/alethe-orchestrate-skill",
-      "skills": ["alethe"]
-    },
-    {
       "repo": "Leonxlnx/taste-skill",
       "skills": ["design-taste-frontend"]
     },
