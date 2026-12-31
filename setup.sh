@@ -98,12 +98,22 @@ ensure_skill_entry_links() {
   local created=0
   local failed=0
   local preserved_real=0
+  local repaired=0
   for skill in "$source_skills_dir"/*; do
     [ -d "$skill" ] || continue
     local name link
     name="$(basename "$skill")"
     link="$dir_path/$name"
-    if [ -L "$link" ]; then continue; fi
+    if [ -L "$link" ]; then
+      if [ -e "$link" ]; then continue; fi
+      # Link quebrado: remove e recria abaixo.
+      rm -f "$link" 2>/dev/null || true
+      if [ -L "$link" ] || [ -e "$link" ]; then
+        failed=$((failed + 1))
+        continue
+      fi
+      repaired=$((repaired + 1))
+    fi
     if [ -e "$link" ]; then
       preserved_real=$((preserved_real + 1))
       continue
@@ -116,6 +126,9 @@ ensure_skill_entry_links() {
   done
   if [ "$created" -gt 0 ]; then
     echo "    [+] $created skills vinculadas em $dir_path (Antigravity/Gemini)"
+  fi
+  if [ "$repaired" -gt 0 ]; then
+    echo "    [~] $repaired links quebrados recriados em $dir_path"
   fi
   if [ "$failed" -gt 0 ]; then
     echo "    [!] $failed links falharam em $dir_path (no Windows/Git Bash habilite Developer Mode ou rode como admin)"

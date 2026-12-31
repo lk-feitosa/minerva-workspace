@@ -108,12 +108,28 @@ function Ensure-SkillEntryLinks {
     $created = 0
     $failed = 0
     $preservedReal = 0
+    $repaired = 0
+    $existingEntries = @{}
+    foreach ($entry in (Get-ChildItem -LiteralPath $DirPath -Force -ErrorAction SilentlyContinue)) {
+        $existingEntries[$entry.Name] = $entry
+    }
     foreach ($skill in (Get-ChildItem -Path $SourceSkillsDir -Directory -Force)) {
         $link = Join-Path $DirPath $skill.Name
-        if (Test-Path $link) {
-            $existingItem = Get-Item $link -Force
-            if (-not ($existingItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $preservedReal++ }
-            continue
+        $entry = $existingEntries[$skill.Name]
+        if ($null -ne $entry) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                if (Test-Path -LiteralPath $entry.FullName) { continue }  # link valido
+                # Link quebrado: remove o reparse point e recria abaixo.
+                cmd /c rmdir "$($entry.FullName)" | Out-Null
+                if (Test-Path -LiteralPath $entry.FullName) {
+                    $failed++
+                    continue
+                }
+                $repaired++
+            } else {
+                $preservedReal++
+                continue
+            }
         }
         cmd /c mklink /J "$link" "$($skill.FullName)" | Out-Null
         if ($LASTEXITCODE -eq 0) {
@@ -124,6 +140,9 @@ function Ensure-SkillEntryLinks {
     }
     if ($created -gt 0) {
         Write-Host "    [+] $created skills vinculadas em $DirPath (Antigravity/Gemini)" -ForegroundColor Green
+    }
+    if ($repaired -gt 0) {
+        Write-Host "    [~] $repaired links quebrados recriados em $DirPath" -ForegroundColor Yellow
     }
     if ($failed -gt 0) {
         Write-Host "    [!] $failed links falharam em $DirPath (rode o setup novamente como usuario normal, sem restricao de junction)" -ForegroundColor Yellow

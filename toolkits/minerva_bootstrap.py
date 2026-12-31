@@ -1069,12 +1069,30 @@ def clean_project_minerva(project_dir: Path, templates_dir: Path, purge_docs: bo
         "removed": [],
         "cleaned_files": [],
         "preserved_docs": [],
+        "preserved_archive": None,
     }
 
     # 1. Pastas exclusivas da Minerva (.agents e .kanban)
     for rel_dir in (".agents", ".kanban"):
         d = project_dir / rel_dir
         if d.exists():
+            if rel_dir == ".kanban":
+                archive = d / "archive"
+                if archive.exists():
+                    # Preserva sprints arquivados (.kanban/archive/) ao remover a Minerva do projeto.
+                    for child in list(d.iterdir()):
+                        if child.name == "archive":
+                            continue
+                        if child.is_dir():
+                            shutil.rmtree(child, ignore_errors=True)
+                        else:
+                            try:
+                                child.unlink()
+                            except Exception:
+                                pass
+                    report["removed"].append(".kanban/ (archive/ preservado)")
+                    report["preserved_archive"] = ".kanban/archive/"
+                    continue
             shutil.rmtree(d, ignore_errors=True)
             report["removed"].append(f"{rel_dir}/")
 
@@ -1344,6 +1362,7 @@ def git_start_feature(project_dir: Path, raw_slug: str) -> dict:
         "created_test": False,
         "git_initialized": False,
         "governance_commit": None,
+        "initial_commit": None,
         "message": "",
     }
     prefix, slug = _slugify_branch(raw_slug)
@@ -1377,26 +1396,38 @@ def git_start_feature(project_dir: Path, raw_slug: str) -> dict:
         result["message"] = f"Branch {branch} ja existia e esta ativa."
         return result
 
-    # Repositorio sem commits: cria a baseline de governanca na main antes de ramificar.
+    # Repositorio sem commits: cria a baseline na main antes de ramificar.
     if not _git_has_head(project_dir):
-        gov = _commit_pending_governance(project_dir, "chore(minerva): bootstrap do workspace")
-        if gov["committed"]:
-            result["governance_commit"] = gov["message"]
-        if gov["other_dirty"]:
-            result["message"] = gov["message"]
-            return result
-        if not _git_has_head(project_dir):
-            entries = _git_status_entries(project_dir)
-            if entries:
-                result["message"] = (
-                    "Repositorio sem commits e com arquivos nao versionados fora da governanca; "
-                    "faca o commit inicial antes de --start-feature."
-                )
+        if result["git_initialized"]:
+            # Projeto novo recem-inicializado: versiona todo o estado inicial (codigo + governanca).
+            rc_add, _, err_add = _git_run(project_dir, ["add", "-A"])
+            if rc_add != 0:
+                result["message"] = f"Falha ao preparar commit inicial do projeto: {err_add}"
                 return result
-            rc, _, err = _git_run(project_dir, ["commit", "--allow-empty", "-m", "chore: initial commit"])
+            rc, _, err = _git_run(project_dir, ["commit", "-m", "chore: initial commit (projeto + governanca Minerva)"])
             if rc != 0:
                 result["message"] = f"Falha ao criar commit inicial: {err}"
                 return result
+            result["initial_commit"] = "chore: initial commit (projeto + governanca Minerva)"
+        else:
+            gov = _commit_pending_governance(project_dir, "chore(minerva): bootstrap do workspace")
+            if gov["committed"]:
+                result["governance_commit"] = gov["message"]
+            if gov["other_dirty"]:
+                result["message"] = gov["message"]
+                return result
+            if not _git_has_head(project_dir):
+                entries = _git_status_entries(project_dir)
+                if entries:
+                    result["message"] = (
+                        "Repositorio sem commits e com arquivos nao versionados fora da governanca; "
+                        "faca o commit inicial antes de --start-feature."
+                    )
+                    return result
+                rc, _, err = _git_run(project_dir, ["commit", "--allow-empty", "-m", "chore: initial commit"])
+                if rc != 0:
+                    result["message"] = f"Falha ao criar commit inicial: {err}"
+                    return result
 
     # Garante a branch de homologacao test a partir de main/master (ou branch atual).
     created_test = False
@@ -1435,6 +1466,8 @@ def git_start_feature(project_dir: Path, raw_slug: str) -> dict:
     extras = []
     if result["git_initialized"]:
         extras.append("git init -b main")
+    if result.get("initial_commit"):
+        extras.append(result["initial_commit"])
     if created_test:
         extras.append("test criado a partir de main/master")
     if result["governance_commit"]:
@@ -1606,7 +1639,10 @@ def main():
             print(f"  [1] Servicos parados : {', '.join(clean_res['stopped_services']) or 'nenhum neste projeto'}")
             print(f"  [2] Itens removidos  : {', '.join(clean_res['removed']) or 'nenhum'}")
             print(f"  [3] Arquivos limpos  : {', '.join(clean_res['cleaned_files']) or 'nenhum'}")
-            print(f"  [4] Docs preservados : {', '.join(clean_res['preserved_docs']) or 'nenhum'}")
+            preserved = list(clean_res["preserved_docs"])
+            if clean_res.get("preserved_archive"):
+                preserved.append(clean_res["preserved_archive"])
+            print(f"  [4] Preservados      : {', '.join(preserved) or 'nenhum'}")
             print("=======================================================")
         return
 

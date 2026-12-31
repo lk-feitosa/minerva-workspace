@@ -145,6 +145,16 @@ Whenever you open a new or existing project:
 | **Project Kanban Board File** | `<PROJECT>/.kanban/board.json` | Per Project |
 | **Workspace MCPs & Context Economy** | `<PROJECT>/.mcp.json` (`context-mode` + `ai-memory`) & `<PROJECT>/.claude/settings.local.json` (`rtk`) | Per Project |
 
+### How to Clear Minerva's Context Without Losing Connections or Project State
+
+When the context window fills after several sprints (or when opening a new chat in the same project), **you lose nothing by clearing the conversation**, because identity and state live in project files (`.agents/MINERVA.md`, `docs/spec.md`, `.kanban/board.json`, `.ai-memory/`) and in the Maestri Role. In Antigravity App/IDE, the new chat continues from those files; running `/minerva` again is optional and idempotent:
+
+1. **Full Cleanup Keeping the Ropes in Maestri *(Recommended)*:**
+   * In the **same Minerva terminal** on the Maestri Canvas (to keep the ropes connected to Team CODES), confirm the **`Minerva - Orquestrador Central`** Role is selected at the top.
+   * Type **`/clear`** (or **`/new`**, or click **Restart** in the terminal) and then type **`/minerva`** (or send your next request directly). It restarts with **0% context**, automatically loading `.agents/MINERVA.md`, `docs/spec.md`, and `.kanban/board.json`.
+2. **Quick Compaction (`/compact`):**
+   * Type **`/compact`** in the terminal to summarize the old history and free context window without ending the current chat.
+
 ---
 
 ## Official Companion Apps
